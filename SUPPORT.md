@@ -2,6 +2,8 @@
 
 ## Русский
 
+Поддержать разработку криптовалютой можно по адресам из [FUNDING.md](FUNDING.md).
+
 Перед созданием Issue:
 
 1. Прочитайте разделы о совместимости и ограничениях в README.ru.md.
@@ -15,6 +17,8 @@
 Для ошибок и предложений используйте [GitHub Issues](https://github.com/D1spell-tech/droid-tune/issues).
 
 ## English
+
+Cryptocurrency contribution addresses and transfer notes are listed in [FUNDING.md](FUNDING.md).
 
 Before opening an issue:
 

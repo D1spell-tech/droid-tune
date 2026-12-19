@@ -157,6 +157,10 @@ Planned, not yet implemented:
 - Deeper battery, thermal and storage diagnostics where reliable device data is available.
 - Structured reports and broader regression coverage for both entry points.
 
+## Support development
+
+See [FUNDING.md](FUNDING.md) for cryptocurrency contribution addresses and transfer information.
+
 ## Credits
 
 The project is independently implemented. Its diagnostic-and-remediation direction was inspired by [android-doctor](https://github.com/knowamit/android-doctor). Droid Tune uses its own Bash / CMD implementation, package catalogue, safety rules and snapshot format.
