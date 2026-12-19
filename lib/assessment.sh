@@ -106,7 +106,7 @@ write_system_assessment() {
     -v bt="$(_diag_score_input "$battery_temp")" \
     -v ts="$(_diag_score_input "$thermal_status")" \
     -v psi="$(_diag_score_input "$psi_full")" \
-    -v load="$(_diag_score_input "$load_per_core")" \
+    -v cpu_load="$(_diag_score_input "$load_per_core")" \
     -v disk="$(_diag_score_input "$storage_pct")" '
     function add(s,w) { total += s*w; weight += w }
     BEGIN {
@@ -114,7 +114,7 @@ write_system_assessment() {
       if (bt >= 0) { s=bt<=35?100:(bt<=40?80:(bt<=45?55:25)); add(s,10) }
       if (ts >= 0 && ts <= 6) { s=ts==0?100:(ts==1?90:(ts==2?70:(ts==3?45:(ts==4?25:5)))); add(s,20) }
       if (psi >= 0) { s=psi<=0.1?100:(psi<=1?80:(psi<=5?55:25)); add(s,20) }
-      if (load >= 0) { s=load<=0.5?100:(load<=1?80:(load<=2?55:30)); add(s,20) }
+      if (cpu_load >= 0) { s=cpu_load<=0.5?100:(cpu_load<=1?80:(cpu_load<=2?55:30)); add(s,20) }
       if (disk >= 0) { s=disk<=80?100:(disk<=90?80:(disk<=95?55:25)); add(s,20) }
       if (weight > 0) printf "%.0f|%.0f", total/weight, weight; else printf "n/a|0"
     }')"
