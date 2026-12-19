@@ -1,0 +1,7 @@
+snapshots/*
+!snapshots/.gitkeep
+diagnostics/*
+!diagnostics/.gitkeep
+*.log
+rish
+_github_output.md

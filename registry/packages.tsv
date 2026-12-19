@@ -1,0 +1,29 @@
+# pkg|action|description   (action: safe_to_remove | disable_only | critical)
+com.miui.systemAdSolution|disable_only|MSA System Ad Solution
+com.miui.analytics|safe_to_remove|Mi Analytics telemetry
+com.xiaomi.analytics|disable_only|Xiaomi Analytics USER_RESTRICTED
+com.miui.daemon|disable_only|MIUI Daemon
+com.miui.browser|safe_to_remove|Mi Browser
+com.miui.video|safe_to_remove|Mi Video
+com.facebook.appmanager|safe_to_remove|Facebook App Manager
+com.facebook.services|safe_to_remove|Facebook Services
+com.facebook.system|safe_to_remove|Facebook System
+com.google.android.partnersetup|disable_only|Google Partner Setup
+com.android.wallpaper.livepicker|safe_to_remove|Wallpaper Live Picker
+com.bsp.catchlog|disable_only|Catchlog bugreport helper
+com.xiaomi.appfinder|safe_to_remove|App Finder
+com.xiaomi.tsmclient|disable_only|TSM Client NFC transport
+com.xiaomi.vsimcore|disable_only|Vsim Core virtual SIM
+com.miui.barrage|safe_to_remove|Barrage
+com.xiaomi.mi_connect_service|disable_only|Mi Connect Service Mi Share
+com.xiaomi.market|disable_only|GetApps Mi Market
+com.miui.yellowpage|safe_to_remove|Yellow Pages
+com.xiaomi.joyose|critical|DO NOT TOUCH Game Turbo thermal
+com.google.android.gms|critical|DO NOT TOUCH Play Services
+com.android.vending|critical|DO NOT TOUCH Play Store
+com.miui.securitycenter|critical|DO NOT TOUCH Security
+com.android.phone|critical|DO NOT TOUCH telephony
+com.xiaomi.finddevice|critical|DO NOT TOUCH Find Device
+com.miui.msa.global|disable_only|MSA Global alias (Global ROM)
+com.miui.catchlog|disable_only|Catchlog alias
+com.android.browser|safe_to_remove|Mi Browser alias (Global ROM)

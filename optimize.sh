@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Xiaomi 14T / HyperOS 3 / Android 16 — обратимая оптимизация (ADB | Shizuku | Root)
+# ./optimize.sh [diagnose|apply|restore <dir>] [флаги]
+set -u   # НЕ set -e: ошибки pm/appops логируем и продолжаем
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for f in common diagnostics snapshot actions; do
+  [[ -r "$ROOT/lib/$f.sh" ]] || { echo "Отсутствует lib/$f.sh" >&2; exit 1; }
+  # shellcheck source=/dev/null
+  source "$ROOT/lib/$f.sh"
+done
+
+REGISTRY="$ROOT/registry/packages.tsv"
+DIAG="$ROOT/diagnostics"
+ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0
+PRIVATE_DNS="${PRIVATE_DNS:-dns.adguard-dns.com}"
+
+usage() { cat <<'EOF'
+Использование: ./optimize.sh <команда> [опции]
+  diagnose                   только чтение (по умолчанию) + рекомендации
+  apply                      снимок → debloat → appops → tweaks → сводка
+  restore <snapshots/...>    полный откат по снимку
+Опции:
+  --dry-run                  показать действия, ничего не менять
+  --mode=adb|shizuku|root    принудительный режим
+  --serial=XXX               ADB_SERIAL для adb -s
+  --dns=HOST                 Private DNS (по умолчанию dns.adguard-dns.com)
+  --compile                  cmd package compile -m speed-profile -a
+  --force-overlay-disable    settings put global disable_hw_overlay 1
+  -h, --help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    diagnose|apply) ACTION="$1"; shift ;;
+    restore) ACTION="restore"; RESTORE_DIR="${2:-}"; shift 2 || shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --compile) COMPILE=1; shift ;;
+    --force-overlay-disable) FORCE_OVERLAY_DISABLE=1; shift ;;
+    --mode=*) FORCE_MODE="${1#*=}"; shift ;;
+    --serial=*) ADB_SERIAL="${1#*=}"; shift ;;
+    --dns=*) PRIVATE_DNS="${1#*=}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "Неизвестный аргумент: $1 (см. -h)" ;;
+  esac
+done
+
+log "════════════════════════════════════════════════════════════════"
+log " Xiaomi 14T · HyperOS 3 / Android 16 · reversible optimizer"
+log "════════════════════════════════════════════════════════════════"
+warn "Перед запуском сделайте резервную копию данных. Автор не несёт ответственности за возможные последствия."
+log "Никаких fastboot/flash/разделов/загрузчика. Только pm, appops, settings, cmd package."
+
+detect_mode "${FORCE_MODE:-}"
+[[ "$DRY_RUN" -eq 1 ]] && warn "DRY-RUN: изменения не применяются"
+mkdir -p "$DIAG" "$ROOT/snapshots"
+
+step "1/6" "Диагностика (read-only)..."
+run_diagnostics "$DIAG" "$REGISTRY"
+
+if [[ "$ACTION" == "diagnose" ]]; then
+  ok "Диагностика завершена. Изменений не вносилось."
+  log "Отчёт: $DIAG/ · Для применения: ./optimize.sh apply"; exit 0
+fi
+
+if [[ "$ACTION" == "restore" ]]; then
+  [[ -n "$RESTORE_DIR" ]] || die "Укажите каталог: ./optimize.sh restore snapshots/2026....-......"
+  [[ -d "$RESTORE_DIR" ]] || die "Каталог не найден: $RESTORE_DIR"
+  step "2/6" "Откат из $RESTORE_DIR..."; do_restore "$RESTORE_DIR"
+  step "6/6" "Готово"; ok "Откат завершён. Рекомендуется перезагрузка."
+  log "Проверьте: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления."; exit 0
+fi
+
+step "2/6" "Снимок исходного состояния..."
+SNAP_DIR="$(snapshot_create "$ROOT" "$DIAG")"; ok "Снимок: $SNAP_DIR"
+
+step "3/6" "Debloat (обратимый)..."
+mapfile -t REG < <(load_registry "$REGISTRY")
+CNT_UN=0; CNT_DIS=0; CNT_SKIP=0
+for line in "${REG[@]}"; do
+  IFS='|' read -r pkg act desc <<<"$line"
+  if is_critical "$pkg"; then warn "Защищено (critical): $pkg — пропуск"; ((CNT_SKIP++)); continue; fi
+  if ! package_exists "$pkg"; then info "$pkg — не установлен, пропуск"; ((CNT_SKIP++)); continue; fi
+  [[ "$DRY_RUN" -eq 1 ]] && { info "[dry] $act $pkg ($desc)"; continue; }
+  case "$(debloat_one "$pkg" "$act")" in
+    uninstalled) ((CNT_UN++)) ;;
+    disabled|appops_only) ((CNT_DIS++)) ;;
+    *) ((CNT_SKIP++)) ;;
+  esac
+done
+ok "Удалено: $CNT_UN · отключено/ограничено: $CNT_DIS · пропущено: $CNT_SKIP"
+
+step "4/6" "Ограничение фоновой активности..."
+[[ "$DRY_RUN" -eq 1 ]] || restrict_background "${REG[@]}"
+freezer_probe_and_apply "$DRY_RUN"
+
+step "5/6" "DNS / GPU-CPU tweaks / кэш..."
+apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE"
+
+step "6/6" "Сводка"
+log "Режим привилегий : $MODE"
+log "Удалено          : $CNT_UN"
+log "Отключено        : $CNT_DIS"
+log "Пропущено        : $CNT_SKIP"
+log "Изменено настроек: $(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
+log "Ограничено appops: $(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
+log "DNS              : $PRIVATE_DNS"
+ok "Снимок: $SNAP_DIR"
+log "${C_BOLD}Команда отката:${C_NC}"
+log "  ./optimize.sh restore $SNAP_DIR"
+warn "Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления."
