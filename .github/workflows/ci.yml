@@ -53,7 +53,7 @@ jobs:
           foreach ($marker in @("official_markers", "HYPEROS_NAME:~0,3", "VERIFIED_BOOT", "FINGERPRINT")) {
             if ($script -notmatch [regex]::Escape($marker)) { throw "Missing firmware marker check: $marker" }
           }
-          if ($script -match 'echo\\(!HYPER!') {
+          if ($script.Contains('echo(!HYPER!')) {
             throw "The legacy pipe-based compatibility check must not return"
           }
 
