@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "device": "Xiaomi 14T (corot) / HyperOS 3 / Android 16",
+  "device": "Xiaomi 14T (degas) / HyperOS 3 / Android 16",
   "source": "Xiaomi ADB debloat presets + HyperOS community lists",
   "note": "action: safe_to_remove | disable_only | critical. critical = НЕ ТРОГАТЬ. Runtime-источник — packages.tsv (Termux без jq / .cmd без JSON-парсера).",
   "aliases_in_tsv": ["com.miui.msa.global", "com.miui.catchlog", "com.android.browser"],

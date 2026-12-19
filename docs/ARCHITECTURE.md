@@ -13,7 +13,7 @@ They share the package catalogue and snapshot file conventions, but are separate
 
 ## Runtime flow
 
-\`\`\`text
+```text
 CLI arguments
     |
     v
@@ -35,7 +35,7 @@ Apply catalogue actions and selected settings
     |
     v
 Summary + snapshot path + restore command
-\`\`\`
+```
 
 restore selects a previously created snapshot and uses the stored original values. It does not rerun the optimisation catalogue.
 

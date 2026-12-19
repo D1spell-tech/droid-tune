@@ -4,7 +4,7 @@
 
 Droid Tune — экспериментальный набор инструментов для диагностики и настройки Android, ориентированный прежде всего на устройства Xiaomi с HyperOS. Основная логика написана на Bash; для Windows предусмотрена отдельная CMD-версия. Доступ к устройству осуществляется через ADB, Shizuku (rish) или root-shell.
 
-> **Текущий профиль:** Xiaomi 14T (corot), HyperOS 3, Android 16. Каталог пакетов не проверен как универсальный список debloat для всех устройств Xiaomi / Redmi / POCO.
+> **Текущий профиль:** Xiaomi 14T (degas), HyperOS 3, Android 16. Каталог пакетов не проверен как универсальный список debloat для всех устройств Xiaomi / Redmi / POCO.
 
 ## Что уже реализовано
 
@@ -25,7 +25,7 @@ Droid Tune **не** прошивает устройство, не разблок
 | Linux / macOS | optimize.sh | ADB |
 | Windows | windows/optimize.cmd | ADB |
 
-Перед реальным apply скрипт проверяет точное соответствие профилю: Xiaomi 14T (corot), HyperOS 3 и Android 16. Другие модели Xiaomi / Redmi / POCO не считаются автоматически совместимыми с этим каталогом пакетов. Флаг --allow-unsupported-device отключает эту защиту; использовать его следует только после проверки каждого предлагаемого действия для конкретной модели и прошивки. Команда diagnose остаётся доступной на неизвестных устройствах и не вносит изменений.
+Перед реальным apply скрипт проверяет точное соответствие профилю: Xiaomi 14T (degas), HyperOS 3 и Android 16. Другие модели Xiaomi / Redmi / POCO не считаются автоматически совместимыми с этим каталогом пакетов. Флаг --allow-unsupported-device отключает эту защиту; использовать его следует только после проверки каждого предлагаемого действия для конкретной модели и прошивки. Команда diagnose остаётся доступной на неизвестных устройствах и не вносит изменений.
 
 ## Быстрый запуск
 
@@ -33,45 +33,45 @@ Droid Tune **не** прошивает устройство, не разблок
 
 1. Установите необходимые консольные инструменты:
 
-   \`\`\`sh
+   ```sh
    pkg update && pkg install -y bash coreutils grep sed gawk
-   \`\`\`
+   ```
 
 2. Включите «Отладку по Wi-Fi», запустите Shizuku и выдайте Termux доступ.
 3. Выполните диагностику и предварительный просмотр:
 
-   \`\`\`sh
+   ```sh
    chmod +x optimize.sh
    ./optimize.sh diagnose
    ./optimize.sh apply --dry-run
-   \`\`\`
+   ```
 
 4. Изучите отчёт и список действий. Реальный apply запускайте только после проверки:
 
-   \`\`\`sh
+   ```sh
    ./optimize.sh apply
-   \`\`\`
+   ```
 
 Скрипт ищет rish в PATH, ~/rish, ~/bin/rish и $PREFIX/bin/rish. При необходимости используйте официальный [каталог rish проекта Shizuku](https://github.com/RikkaApps/Shizuku/tree/master/rish), а не сторонние зеркала.
 
 ### Root
 
-\`\`\`sh
+```sh
 chmod +x optimize.sh
 ./optimize.sh diagnose
 ./optimize.sh apply --dry-run
 ./optimize.sh apply
-\`\`\`
+```
 
 ### Linux / macOS с ADB
 
 Установите Android Platform Tools, включите USB-отладку и подтвердите RSA-отпечаток устройства:
 
-\`\`\`sh
+```sh
 ./optimize.sh diagnose
 ./optimize.sh apply --dry-run
 ./optimize.sh apply --serial=DEVICE_SERIAL
-\`\`\`
+```
 
 Вместо --serial можно задать переменную ADB_SERIAL. Проверка подключения использует тот же serial.
 
@@ -79,12 +79,12 @@ chmod +x optimize.sh
 
 Добавьте adb.exe в PATH либо поместите его в platform-tools в корне репозитория:
 
-\`\`\`bat
+```bat
 windows\optimize.cmd diagnose
 windows\optimize.cmd apply --dry-run
 windows\optimize.cmd apply
 windows\optimize.cmd restore snapshots\SNAPSHOT_ID
-\`\`\`
+```
 
 Для выбора устройства задайте ADB_SERIAL. В Windows доступны ADB-режим, --dry-run, --dns HOST и --allow-unsupported-device. Bash-опции --compile и --force-overlay-disable в CMD-версии не реализованы.
 
@@ -118,7 +118,7 @@ windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 
 ## Структура репозитория
 
-\`\`\`text
+```text
 .github/workflows/ci.yml   CI-проверки
 docs/                     Архитектура и каталог пакетов
 diagnostics/              Локальные отчёты (игнорируются Git)
@@ -129,22 +129,22 @@ tests/                    Автономные регрессионные тес
 windows/                  Точка входа ADB для Windows
 optimize.sh               Точка входа Bash
 README.md / README.ru.md  Документация проекта
-\`\`\`
+```
 
 ## Разработка
 
 Для автономных проверок нужны Bash и jq:
 
-\`\`\`sh
+```sh
 bash -n optimize.sh lib/*.sh tests/run.sh
 bash tests/run.sh
-\`\`\`
+```
 
 При наличии ShellCheck дополнительно выполните:
 
-\`\`\`sh
+```sh
 shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
-\`\`\`
+```
 
 См. [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REGISTRY.md](docs/REGISTRY.md) и [SUPPORT.md](SUPPORT.md).
 

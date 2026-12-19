@@ -4,7 +4,7 @@
 
 Droid Tune is an experimental Android diagnostics and tuning toolkit focused on Xiaomi devices running HyperOS. The primary engine is Bash; Windows has a separate CMD entry point. Device access is provided through ADB, Shizuku (rish) or root.
 
-> **Current profile target:** Xiaomi 14T (corot), HyperOS 3, Android 16. The package catalogue has not been validated as a universal Xiaomi / Redmi / POCO debloat list.
+> **Current profile target:** Xiaomi 14T (degas), HyperOS 3, Android 16. The package catalogue has not been validated as a universal Xiaomi / Redmi / POCO debloat list.
 
 ## Current features
 
@@ -25,7 +25,7 @@ Droid Tune does **not** flash firmware, unlock the bootloader, write partitions 
 | Linux / macOS | optimize.sh | ADB |
 | Windows | windows/optimize.cmd | ADB |
 
-A real apply is gated to the exact profile target: Xiaomi 14T (corot), HyperOS 3 and Android 16. Other Xiaomi / Redmi / POCO models are not implicitly supported by this package list. The option --allow-unsupported-device bypasses the gate; use it only after checking every proposed package action for that model and ROM. Diagnose remains read-only and can inspect an unrecognised device.
+A real apply is gated to the exact profile target: Xiaomi 14T (degas), HyperOS 3 and Android 16. Other Xiaomi / Redmi / POCO models are not implicitly supported by this package list. The option --allow-unsupported-device bypasses the gate; use it only after checking every proposed package action for that model and ROM. Diagnose remains read-only and can inspect an unrecognised device.
 
 ## Quick start
 
@@ -33,45 +33,45 @@ A real apply is gated to the exact profile target: Xiaomi 14T (corot), HyperOS 3
 
 1. Install required command-line tools:
 
-   \`\`\`sh
+   ```sh
    pkg update && pkg install -y bash coreutils grep sed gawk
-   \`\`\`
+   ```
 
 2. Enable Wireless debugging, start Shizuku and grant Termux access.
 3. Run a read-only diagnosis and preview:
 
-   \`\`\`sh
+   ```sh
    chmod +x optimize.sh
    ./optimize.sh diagnose
    ./optimize.sh apply --dry-run
-   \`\`\`
+   ```
 
 4. Review the report and proposed package actions. Run a real apply only when you understand the changes:
 
-   \`\`\`sh
+   ```sh
    ./optimize.sh apply
-   \`\`\`
+   ```
 
 The script looks for rish in PATH, ~/rish, ~/bin/rish and $PREFIX/bin/rish. If needed, obtain it from the official [Shizuku rish directory](https://github.com/RikkaApps/Shizuku/tree/master/rish), not from third-party mirrors.
 
 ### Root
 
-\`\`\`sh
+```sh
 chmod +x optimize.sh
 ./optimize.sh diagnose
 ./optimize.sh apply --dry-run
 ./optimize.sh apply
-\`\`\`
+```
 
 ### Linux / macOS with ADB
 
 Install Android Platform Tools, enable USB debugging and accept the device RSA prompt:
 
-\`\`\`sh
+```sh
 ./optimize.sh diagnose
 ./optimize.sh apply --dry-run
 ./optimize.sh apply --serial=DEVICE_SERIAL
-\`\`\`
+```
 
 ADB_SERIAL can be used instead of --serial. The connection check uses the selected serial too.
 
@@ -79,12 +79,12 @@ ADB_SERIAL can be used instead of --serial. The connection check uses the select
 
 Add adb.exe to PATH, or place it in platform-tools under the repository root:
 
-\`\`\`bat
+```bat
 windows\optimize.cmd diagnose
 windows\optimize.cmd apply --dry-run
 windows\optimize.cmd apply
 windows\optimize.cmd restore snapshots\SNAPSHOT_ID
-\`\`\`
+```
 
 Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, --dry-run, --dns HOST and --allow-unsupported-device. Bash-only options --compile and --force-overlay-disable are not available in CMD.
 
@@ -118,7 +118,7 @@ When unsure, run diagnose, inspect diagnostics/recommendations.txt, then use app
 
 ## Repository layout
 
-\`\`\`text
+```text
 .github/workflows/ci.yml   CI checks
 docs/                     Architecture and registry documentation
 diagnostics/              Generated local reports (ignored)
@@ -129,22 +129,22 @@ tests/                    Offline regression tests
 windows/                  Windows ADB entry point
 optimize.sh               Bash CLI entry point
 README.md / README.ru.md  Project documentation
-\`\`\`
+```
 
 ## Development
 
 Requirements for offline checks: Bash and jq.
 
-\`\`\`sh
+```sh
 bash -n optimize.sh lib/*.sh tests/run.sh
 bash tests/run.sh
-\`\`\`
+```
 
 When available, also run:
 
-\`\`\`sh
+```sh
 shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
-\`\`\`
+```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REGISTRY.md](docs/REGISTRY.md) and [SUPPORT.md](SUPPORT.md).
 

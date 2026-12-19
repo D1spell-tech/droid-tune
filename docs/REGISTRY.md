@@ -6,9 +6,9 @@ registry/packages.tsv is the runtime source consumed by both optimize.sh and win
 
 Format:
 
-\`\`\`text
+```text
 package.name|action|short description
-\`\`\`
+```
 
 Lines beginning with # and empty lines are ignored. Do not use | inside a description.
 
