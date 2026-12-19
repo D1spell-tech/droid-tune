@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$ROOT/lib/common.sh"
+# shellcheck source=/dev/null
+source "$ROOT/lib/actions.sh"
+# shellcheck source=/dev/null
+source "$ROOT/lib/snapshot.sh"
+
+fail() {
+  printf '[FAIL] %s\n' "$1" >&2
+  exit 1
+}
+pass() {
+  printf '[PASS] %s\n' "$1"
+}
+
+is_critical com.xiaomi.joyose || fail "critical guard must protect Joyose"
+is_critical com.google.android.gms || fail "critical guard must protect Google Play Services"
+if is_critical com.example.unrelated; then
+  fail "critical guard must not match an unrelated package"
+fi
+pass "critical-package guard"
+
+safe_token com.example.valid || fail "valid package token rejected"
+if safe_token 'bad;token' 2>/dev/null; then
+  fail "unsafe token accepted"
+fi
+pass "token validation"
+
+mapfile -t registry_entries < <(load_registry "$ROOT/registry/packages.tsv")
+if (( ${#registry_entries[@]} == 0 )); then
+  fail "package registry is empty"
+fi
+for entry in "${registry_entries[@]}"; do
+  IFS='|' read -r package action description <<< "$entry"
+  [[ "$package" =~ ^[A-Za-z0-9._]+$ ]] || fail "invalid package identifier: $package"
+  [[ "$action" == "safe_to_remove" || "$action" == "disable_only" || "$action" == "critical" ]] || fail "invalid action: $action"
+  [[ -n "$description" ]] || fail "empty description for $package"
+done
+pass "TSV registry structure"
+
+if command -v jq >/dev/null 2>&1; then
+  while IFS= read -r item; do
+    package="$(jq -r '.pkg' <<< "$item")"
+    action="$(jq -r '.action' <<< "$item")"
+    awk -F'|' -v package="$package" -v action="$action" \
+      '$1 == package && $2 == action { found=1 } END { exit(found ? 0 : 1) }' \
+      "$ROOT/registry/packages.tsv" || fail "JSON metadata entry is missing or differs in TSV: $package"
+  done < <(jq -c '.packages[]' "$ROOT/registry/xiaomi14t_hyperos3.json")
+  pass "JSON metadata entries are represented in TSV"
+else
+  printf '[SKIP] jq not installed; JSON / TSV parity check skipped\n'
+fi
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+mkdir -p "$TMP_DIR/snapshots" "$TMP_DIR/diagnostics"
+MODE="unit-test"
+device_prop() {
+  printf 'test-device\n'
+}
+
+first_snapshot="$(snapshot_create "$TMP_DIR" "$TMP_DIR/diagnostics")"
+second_snapshot="$(snapshot_create "$TMP_DIR" "$TMP_DIR/diagnostics")"
+[[ "$first_snapshot" != "$second_snapshot" ]] || fail "snapshot directory collision was not avoided"
+[[ -d "$first_snapshot" && -d "$second_snapshot" ]] || fail "snapshot directories were not created"
+pass "snapshot names do not collide"
+
+SNAP_DIR="$TMP_DIR/snapshot"
+mkdir -p "$SNAP_DIR"
+: > "$SNAP_DIR/appops_before.txt"
+: > "$SNAP_DIR/settings_before.txt"
+: > "$SNAP_DIR/state.tsv"
+COMMAND_LOG="$TMP_DIR/commands.log"
+APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
+SETTINGS_RESPONSE='1.0'
+
+sh_exec() {
+  printf '%s\n' "$1" >> "$COMMAND_LOG"
+  case "$1" in
+    "appops get 'com.example.test' 'RUN_IN_BACKGROUND'")
+      printf '%s\n' "$APPOPS_RESPONSE"
+      ;;
+    "settings get global window_animation_scale")
+      printf '%s\n' "$SETTINGS_RESPONSE"
+      ;;
+  esac
+  return 0
+}
+
+appops_save com.example.test RUN_IN_BACKGROUND
+APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
+appops_save com.example.test RUN_IN_BACKGROUND
+saved_count="$(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
+[[ "$saved_count" == "1" ]] || fail "AppOps original state was recorded more than once"
+[[ "$(cat "$SNAP_DIR/appops_before.txt")" == 'com.example.test|RUN_IN_BACKGROUND|allow' ]] || fail "AppOps snapshot did not preserve the first value"
+pass "snapshot keeps the first AppOps value"
+
+settings_save global window_animation_scale
+SETTINGS_RESPONSE='0.5'
+settings_save global window_animation_scale
+saved_count="$(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
+[[ "$saved_count" == "1" ]] || fail "settings original state was recorded more than once"
+[[ "$(cat "$SNAP_DIR/settings_before.txt")" == 'global|window_animation_scale|1.0' ]] || fail "settings snapshot did not preserve the first value"
+pass "snapshot keeps the first settings value"
+
+printf 'appops|com.example.test|RUN_IN_BACKGROUND\nsetting|global|window_animation_scale\n' > "$SNAP_DIR/state.tsv"
+do_restore "$SNAP_DIR" >/dev/null
+grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'" "$COMMAND_LOG" || fail "restore did not use the recorded AppOps value"
+if grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' default" "$COMMAND_LOG"; then
+  fail "restore overwrote the recorded AppOps value with default"
+fi
+grep -Fq "settings put global 'window_animation_scale' '1.0'" "$COMMAND_LOG" || fail "restore did not use the recorded settings value"
+pass "restore uses recorded AppOps and settings values"
+
+bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
+pass "CLI help smoke test"
+
+printf '\nAll offline tests passed.\n'

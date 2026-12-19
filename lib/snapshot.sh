@@ -8,7 +8,12 @@ settings_get() {
   [[ -z "$v" || "$v" == "null" || "$v" == *"Invalid setting"* ]] && v="__NULL__"
   printf '%s' "$v"
 }
-settings_save() { printf '%s|%s|%s\n' "$1" "$2" "$(settings_get "$1" "$2")" >> "$SNAP_DIR/settings_before.txt"; }
+settings_save() {
+  if awk -F'|' -v ns="$1" -v key="$2" '$1 == ns && $2 == key { found=1; exit } END { exit(found ? 0 : 1) }' "$SNAP_DIR/settings_before.txt"; then
+    return 0
+  fi
+  printf '%s|%s|%s\n' "$1" "$2" "$(settings_get "$1" "$2")" >> "$SNAP_DIR/settings_before.txt"
+}
 settings_apply() {
   safe_token "$3" || return 1
   settings_save "$1" "$2"
@@ -37,7 +42,12 @@ appops_get() {
         if($i ~ /^(allow|ignore|deny|default|foreground|foreground-service)$/){print $i;exit}}}')"
   [[ -z "$m" ]] && m="__DEFAULT__"; printf '%s' "$m"
 }
-appops_save() { printf '%s|%s|%s\n' "$1" "$2" "$(appops_get "$1" "$2")" >> "$SNAP_DIR/appops_before.txt"; }
+appops_save() {
+  if awk -F'|' -v pkg="$1" -v op="$2" '$1 == pkg && $2 == op { found=1; exit } END { exit(found ? 0 : 1) }' "$SNAP_DIR/appops_before.txt"; then
+    return 0
+  fi
+  printf '%s|%s|%s\n' "$1" "$2" "$(appops_get "$1" "$2")" >> "$SNAP_DIR/appops_before.txt"
+}
 appops_apply() {
   appops_save "$1" "$2"
   local o; o="$(sh_exec "appops set '$1' '$2' '$3'")"
@@ -51,9 +61,14 @@ appops_restore_one() {
 }
 
 snapshot_create() {
-  local root="$1" diag="$2" ts
+  local root="$1" diag="$2" ts base suffix=0
   ts="$(date +%Y%m%d-%H%M%S)"
-  SNAP_DIR="$root/snapshots/$ts"; mkdir -p "$SNAP_DIR" || die "Не удалось создать $SNAP_DIR"
+  base="$ts"
+  while [[ -e "$root/snapshots/$ts" ]]; do
+    suffix=$((suffix + 1))
+    ts="$base-$suffix"
+  done
+  SNAP_DIR="$root/snapshots/$ts"; mkdir "$SNAP_DIR" || die "Не удалось создать $SNAP_DIR"
   cp "$diag/packages_before.txt" "$SNAP_DIR/packages_before.txt" 2>/dev/null || true
   cp "$diag/props.txt" "$SNAP_DIR/props.txt" 2>/dev/null || true
   : > "$SNAP_DIR/state.tsv"; : > "$SNAP_DIR/settings_before.txt"; : > "$SNAP_DIR/appops_before.txt"
@@ -103,10 +118,7 @@ do_restore() {
       [[ -z "$a" ]] && continue; settings_restore_one "$a" "$b" "$c"
     done < <(tr -d '\r' < "$d/settings_before.txt")
   fi
-  if [[ -f "$d/state.tsv" ]]; then
-    while IFS='|' read -r a b c; do
-      [[ "$a" == "appops" ]] && sh_exec "appops set '$b' '$c' default" >/dev/null
-    done < <(tr -d '\r' < "$d/state.tsv")
-  fi
+  # appops_before.txt contains the original value for each package/operation.
+  # Do not reset appops to "default" from state.tsv: that would overwrite the snapshot.
   [[ "$rc" -eq 0 ]] && ok "Откат выполнен без ошибок" || warn "Откат выполнен с предупреждениями (см. лог выше)"
 }
