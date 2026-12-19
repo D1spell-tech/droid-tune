@@ -17,6 +17,13 @@ die()  { err "$*"; exit 1; }
 step() { printf '\n%s[%s] %s%s\n' "$C_BOLD" "$1" "$2" "$C_NC"; }
 need_cmd() { command -v "$1" >/dev/null 2>&1 || die "Не найдена команда: $1"; }
 strip_cr() { tr -d '\r'; }
+adb_get_state() {
+  if [[ -n "$ADB_SERIAL" ]]; then
+    "$ADB_BIN" -s "$ADB_SERIAL" get-state 2>/dev/null | strip_cr
+  else
+    "$ADB_BIN" get-state 2>/dev/null | strip_cr
+  fi
+}
 
 safe_token() { [[ "$1" =~ ^[A-Za-z0-9._:/@+=-]*$ ]] || { warn "Недопустимое значение '$1' — пропуск"; return 1; }; }
 json_escape() { printf '%s' "$1" | tr -d '"\\\r\n' | cut -c1-120; }
@@ -84,7 +91,7 @@ detect_mode() {
     case "$MODE" in
       root)    command -v su >/dev/null 2>&1 || die "su недоступен" ;;
       shizuku) find_rish || offer_rish || die "rish недоступен"; rish_probe || die "Shizuku не отвечает" ;;
-      adb)     need_cmd adb; [[ "$(adb get-state 2>/dev/null | strip_cr)" == "device" ]] || die "adb get-state != device" ;;
+      adb)     need_cmd "$ADB_BIN"; [[ "$(adb_get_state)" == "device" ]] || die "adb get-state != device" ;;
       *) die "Неизвестный --mode: $MODE";; esac
     ok "Режим (принудительно): $MODE"; return
   fi
@@ -99,7 +106,7 @@ detect_mode() {
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     warn "sudo -n на хосте не даёт привилегий на устройстве — не используем."; fi
   if command -v adb >/dev/null 2>&1; then
-    st="$(adb get-state 2>/dev/null | strip_cr)"
+    st="$(adb_get_state)"
     if [[ "$st" == "device" ]]; then MODE="adb"; ADB_BIN="adb"; ok "Режим: ADB (exec-out)"; return; fi
     warn "adb get-state = '$st' (ожидалось 'device')"
   fi

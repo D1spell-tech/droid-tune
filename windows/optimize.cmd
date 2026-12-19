@@ -2,7 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 cd /d "%~dp0.."
-title Xiaomi 14T HyperOS 3 optimizer (ADB)
+title Droid Tune - Android optimizer (ADB)
 
 set "ADB=adb.exe"
 set "SER="
@@ -12,7 +12,8 @@ set "DIAG=diagnostics"
 set "ACTION=diagnose"
 set "RESTORE_DIR="
 set "DRY=0"
-set "DNS=dns.adguard-dns.com"
+set "DNS="
+set "ALLOW_UNSUPPORTED=0"
 set "TS="
 
 :parse
@@ -20,15 +21,16 @@ if "%~1"=="" goto start
 if /i "%~1"=="diagnose" ( set "ACTION=diagnose" & shift & goto parse )
 if /i "%~1"=="apply"    ( set "ACTION=apply"    & shift & goto parse )
 if /i "%~1"=="restore"  ( set "ACTION=restore" & set "RESTORE_DIR=%~2" & shift & shift & goto parse )
-if /i "%~1"=="--dry-run"( set "DRY=1" & shift & goto parse )
+if /i "%~1"=="--dry-run" ( set "DRY=1" & shift & goto parse )
+if /i "%~1"=="--allow-unsupported-device" ( set "ALLOW_UNSUPPORTED=1" & shift & goto parse )
 if /i "%~1"=="--dns"    ( set "DNS=%~2" & shift & shift & goto parse )
 if /i "%~1"=="-h"       ( goto help )
 if /i "%~1"=="--help"   ( goto help )
 echo [!] Неизвестный аргумент: %~1 & exit /b 2
 
 :help
-echo optimize.cmd [diagnose^|apply^|restore snapshots\YYYYMMDD-HHMMSS] [--dry-run] [--dns HOST]
-echo Переменные: ADB_SERIAL=... , PRIVATE_DNS=... ; adb.exe должен быть в PATH.
+echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--allow-unsupported-device]
+echo По умолчанию Private DNS не меняется. Переменная: ADB_SERIAL=... ; adb.exe должен быть в PATH.
 exit /b 0
 
 :start
@@ -39,8 +41,14 @@ echo [!] Перед запуском сделайте резервную коп�
 echo     Никаких fastboot/flash/разделов. Только pm, appops, settings.
 
 where %ADB% >nul 2>&1
-if errorlevel 1 ( echo [X] adb.exe не найден. Добавьте platform-tools в PATH. & exit /b 1 )
-if not exist "%ADB%" if exist "platform-tools\adb.exe" set "ADB=platform-tools\adb.exe"
+if errorlevel 1 (
+  if exist "platform-tools\adb.exe" (
+    set "ADB=platform-tools\adb.exe"
+  ) else (
+    echo [X] adb.exe не найден. Добавьте platform-tools в PATH или положите adb.exe в platform-tools\.
+    exit /b 1
+  )
+)
 
 set "STATE="
 for /f "delims=" %%s in ('%ADB% %SER% get-state 2^>nul') do set "STATE=%%s"
@@ -55,6 +63,8 @@ REM ─────────────── [1/6] Диагностика (
 echo.
 echo [1/6] Диагностика...
 call :SH "getprop ro.product.model" & set "MODEL=!OUT!"
+call :SH "getprop ro.product.brand" & set "BRAND=!OUT!"
+call :SH "getprop ro.product.device" & set "DEVICE=!OUT!"
 call :SH "getprop ro.product.marketname" & set "MARKET=!OUT!"
 call :SH "getprop ro.build.version.release" & set "ANDROID=!OUT!"
 call :SH "getprop ro.mi.os.version.name" & set "HYPER=!OUT!"
@@ -66,6 +76,8 @@ call :SH "cat /proc/meminfo | grep MemTotal" & set "MEM=!OUT!"
 call :SH "df -h /data | tail -n 1" & set "DISK=!OUT!"
 (
  echo model=!MODEL!
+ echo brand=!BRAND!
+ echo device=!DEVICE!
  echo marketname=!MARKET!
  echo android=!ANDROID!
  echo hyperos=!HYPER!
@@ -104,7 +116,7 @@ for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   )
 )
 echo [OK] Найдено мусорных пакетов: !NREC!
-echo !MODEL! | findstr /i /c:"14T" >nul || echo [!] Устройство не Xiaomi 14T - продолжаем с универсальным профилем HyperOS 3.
+echo [!] Профиль пакетов предназначен для Xiaomi 14T (corot) / HyperOS 3 / Android 16.
 
 if /i "%ACTION%"=="diagnose" (
   echo [OK] Диагностика завершена. Изменений не вносилось. Отчёт: %DIAG%\
@@ -122,6 +134,21 @@ if /i "%ACTION%"=="restore" (
   echo [6/6] Готово. Перезагрузите устройство; проверьте звонки, SMS, BT, Wi-Fi, камеру, уведомления.
   exit /b 0
 )
+
+if /i "%ACTION%"=="apply" if "%DRY%"=="0" if "%ALLOW_UNSUPPORTED%"=="0" (
+  set "UNSUPPORTED=0"
+  if /i not "!BRAND!"=="Xiaomi" set "UNSUPPORTED=1"
+  echo(!MODEL! | findstr /i /c:"14T" >nul || set "UNSUPPORTED=1"
+  if /i not "!DEVICE!"=="corot" set "UNSUPPORTED=1"
+  if not "!ANDROID!"=="16" set "UNSUPPORTED=1"
+  echo(!HYPER! | findstr /c:"3" >nul || set "UNSUPPORTED=1"
+  if "!UNSUPPORTED!"=="1" (
+    echo [X] Apply заблокирован: профиль рассчитан на Xiaomi 14T (corot) / HyperOS 3 / Android 16.
+    echo     Проверьте registry/packages.tsv и повторите с --allow-unsupported-device на свой риск.
+    exit /b 3
+  )
+)
+if "%ALLOW_UNSUPPORTED%"=="1" echo [!] ВНИМАНИЕ: профиль применяется на непроверенном устройстве по явному запросу.
 
 call :TIMESTAMP
 set "SNAP=snapshots\%TS%"
@@ -184,8 +211,12 @@ REM ─────────────── [5/6] DNS / анимации /
 echo.
 echo [5/6] DNS / GPU-CPU tweaks / кэш...
 if "%DRY%"=="0" (
-  call :SETVAL "global" "private_dns_mode" "hostname"
-  call :SETVAL "global" "private_dns_specifier" "%DNS%"
+  if defined DNS (
+    call :SETVAL "global" "private_dns_mode" "hostname"
+    call :SETVAL "global" "private_dns_specifier" "%DNS%"
+  ) else (
+    echo [·] Private DNS не меняется.
+  )
   call :SETVAL "global" "animator_duration_scale" "0.5"
   call :SETVAL "global" "window_animation_scale" "0.5"
   call :SETVAL "global" "transition_animation_scale" "0.5"
@@ -201,7 +232,8 @@ echo   Режим        : Windows ADB ^(exec-out^)
 echo   Удалено      : !CU!
 echo   Отключено    : !CD!
 echo   Пропущено    : !CS!
-echo   DNS          : %DNS%
+if defined DNS (set "DNS_LABEL=%DNS%") else set "DNS_LABEL=без изменений"
+echo   DNS          : !DNS_LABEL!
 echo [OK] Снимок: %CD%\%SNAP%
 echo   Команда отката:
 echo     optimize.cmd restore %SNAP%
@@ -219,7 +251,7 @@ set "OUT=!OUT:~0,-1!"
 exit /b 0
 
 :TIMESTAMP
-for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss" 2^>nul') do set "TS=%%i"
+for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss-fff" 2^>nul') do set "TS=%%i"
 if not defined TS set "TS=%DATE:~6,4%%DATE:~3,2%%DATE:~0,2%-%TIME:~0,2%%TIME:~3,2%%TIME:~6,2%"
 set "TS=%TS: =0%"
 set "TS=%TS::=%"
@@ -263,12 +295,19 @@ exit /b 0
 :APPOPS
 REM %~1 pkg, %~2 op, %~3 mode; исходное значение фиксируем ДО изменения
 if "%DRY%"=="1" exit /b 0
-call :SH "appops get %~1 %~2"
-set "OLD=!OUT!"
-for /f "tokens=2 delims=:;" %%m in ("!OLD!") do set "OLD=%%m"
-set "OLD=!OLD: =!"
-if not defined OLD set "OLD=__DEFAULT__"
->>"%SNAP%\appops_before.txt" echo %~1^|%~2^|!OLD!
+set "SAVE_OLD=1"
+if exist "%SNAP%\appops_before.txt" (
+  findstr /l /b /i /c:"%~1|%~2|" "%SNAP%\appops_before.txt" >nul 2>&1
+  if not errorlevel 1 set "SAVE_OLD=0"
+)
+if "!SAVE_OLD!"=="1" (
+  call :SH "appops get %~1 %~2"
+  set "OLD=!OUT!"
+  for /f "tokens=2 delims=:;" %%m in ("!OLD!") do set "OLD=%%m"
+  set "OLD=!OLD: =!"
+  if not defined OLD set "OLD=__DEFAULT__"
+  >>"%SNAP%\appops_before.txt" echo %~1^|%~2^|!OLD!
+)
 call :SH "appops set %~1 %~2 %~3"
 >>"%SNAP%\state.tsv" echo appops^|%~1^|%~2
 exit /b 0

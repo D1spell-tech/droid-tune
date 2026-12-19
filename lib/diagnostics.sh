@@ -18,8 +18,10 @@ run_diagnostics() {
     printf 'abi=%s\n'            "$(device_prop ro.product.cpu.abi)"
     printf 'abi64=%s\n'          "$(device_prop ro.product.cpu.abilist64)"
   } | tee "$diag/props.txt"
-  local model android hyper
+  local model device brand android hyper dns_note
   model="$(grep '^model=' "$diag/props.txt" | cut -d= -f2-)"
+  device="$(grep '^device=' "$diag/props.txt" | cut -d= -f2-)"
+  brand="$(grep '^brand=' "$diag/props.txt" | cut -d= -f2- | tr '[:upper:]' '[:lower:]')"
   android="$(grep '^android=' "$diag/props.txt" | cut -d= -f2-)"
   hyper="$(grep '^hyperos_name=' "$diag/props.txt" | cut -d= -f2-)"
   [[ -z "$hyper" ]] && hyper="$(grep '^miui_ver=' "$diag/props.txt" | cut -d= -f2-)"
@@ -32,7 +34,7 @@ run_diagnostics() {
   {
     printf 'mode=%s\n' "$MODE"; printf 'id=%s\n' "$(sh_exec 'id')"
     [[ "$MODE" == shizuku ]] && printf 'rish_whoami=%s\n' "$(sh_exec 'whoami')"
-    [[ "$MODE" == adb ]] && printf 'adb_state=%s\n' "$($ADB_BIN get-state 2>/dev/null | strip_cr)"
+    [[ "$MODE" == adb ]] && printf 'adb_state=%s\n' "$(adb_get_state)"
   } | tee "$diag/privileges.txt"
 
   info "Список пакетов → diagnostics/packages_before.txt"
@@ -72,9 +74,10 @@ run_diagnostics() {
   done < "$reg"
   ok "Найдено «мусорных» пакетов: $found"
   log "  Будут применены: debloat (uninstall -k → disable-user → appops fallback), appops-квоты,"
-  log "  cached_apps_freezer, анимации 0.5, Private DNS $PRIVATE_DNS, trim-caches."
-  if [[ "$model" != *"14T"* ]]; then
-    warn "Устройство '$model' — используется универсальный профиль HyperOS 3. Для точечной оптимизации под свою модель добавь registry."; fi
+  dns_note="${PRIVATE_DNS:-не изменяется}"
+  log "  cached_apps_freezer, анимации 0.5, Private DNS $dns_note, trim-caches."
+  if [[ "$brand" != "xiaomi" || "$model" != *"14T"* || "$device" != "corot" || "$android" != "16" || "$hyper" != *"3"* ]]; then
+    warn "Каталог пакетов предназначен для Xiaomi 14T (corot) / HyperOS 3 / Android 16. Для другого устройства требуется отдельная проверка и --allow-unsupported-device."; fi
   [[ "$android" == "16" ]] || warn "Android '$android' (ожидался 16) — ключи зондируются, не по версии."
   log "Обнаружено: $model · HyperOS '$hyper' · Android $android · режим $MODE"
 }

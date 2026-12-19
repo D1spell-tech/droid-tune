@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Xiaomi 14T / HyperOS 3 / Android 16 — обратимая оптимизация (ADB | Shizuku | Root)
+# Droid Tune — обратимая оптимизация Android (ADB | Shizuku | Root)
 # ./optimize.sh [diagnose|apply|restore <dir>] [флаги]
 set -u   # НЕ set -e: ошибки pm/appops логируем и продолжаем
 
@@ -12,8 +12,8 @@ done
 
 REGISTRY="$ROOT/registry/packages.tsv"
 DIAG="$ROOT/diagnostics"
-ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0
-PRIVATE_DNS="${PRIVATE_DNS:-dns.adguard-dns.com}"
+ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0; ALLOW_UNSUPPORTED_DEVICE=0
+PRIVATE_DNS="${PRIVATE_DNS:-}"
 
 usage() { cat <<'EOF'
 Использование: ./optimize.sh <команда> [опции]
@@ -24,7 +24,8 @@ usage() { cat <<'EOF'
   --dry-run                  показать действия, ничего не менять
   --mode=adb|shizuku|root    принудительный режим
   --serial=XXX               ADB_SERIAL для adb -s
-  --dns=HOST                 Private DNS (по умолчанию dns.adguard-dns.com)
+  --dns=HOST                 задать Private DNS (по умолчанию не меняется)
+  --allow-unsupported-device разрешить apply на непроверенной модели
   --compile                  cmd package compile -m speed-profile -a
   --force-overlay-disable    settings put global disable_hw_overlay 1
   -h, --help
@@ -38,6 +39,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --compile) COMPILE=1; shift ;;
     --force-overlay-disable) FORCE_OVERLAY_DISABLE=1; shift ;;
+    --allow-unsupported-device) ALLOW_UNSUPPORTED_DEVICE=1; shift ;;
     --mode=*) FORCE_MODE="${1#*=}"; shift ;;
     --serial=*) ADB_SERIAL="${1#*=}"; shift ;;
     --dns=*) PRIVATE_DNS="${1#*=}"; shift ;;
@@ -47,7 +49,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 log "════════════════════════════════════════════════════════════════"
-log " HyperOS 3 / Android 16 · universal reversible optimizer"
+log " Droid Tune · reversible Android optimizer"
 log "════════════════════════════════════════════════════════════════"
 warn "Перед запуском сделайте резервную копию данных. Автор не несёт ответственности за возможные последствия."
 log "Никаких fastboot/flash/разделов/загрузчика. Только pm, appops, settings, cmd package."
@@ -71,6 +73,18 @@ if [[ "$ACTION" == "restore" ]]; then
   step "6/6" "Готово"; ok "Откат завершён. Рекомендуется перезагрузка."
   log "Проверьте: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления."; exit 0
 fi
+
+if [[ "$ACTION" == "apply" && "$DRY_RUN" -eq 0 && "$ALLOW_UNSUPPORTED_DEVICE" -eq 0 ]]; then
+  DEVICE_BRAND="$(grep '^brand=' "$DIAG/props.txt" | cut -d= -f2- | tr '[:upper:]' '[:lower:]')"
+  DEVICE_MODEL="$(grep '^model=' "$DIAG/props.txt" | cut -d= -f2-)"
+  DEVICE_CODENAME="$(grep '^device=' "$DIAG/props.txt" | cut -d= -f2-)"
+  HYPEROS_VERSION="$(grep '^hyperos_name=' "$DIAG/props.txt" | cut -d= -f2-)"
+  ANDROID_VERSION="$(grep '^android=' "$DIAG/props.txt" | cut -d= -f2-)"
+  if [[ "$DEVICE_BRAND" != "xiaomi" || "$DEVICE_MODEL" != *"14T"* || "$DEVICE_CODENAME" != "corot" || "$ANDROID_VERSION" != "16" || "$HYPEROS_VERSION" != *"3"* ]]; then
+    die "Профиль пакетов рассчитан на Xiaomi 14T (corot) / HyperOS 3 / Android 16. Для другого устройства используйте --allow-unsupported-device только после проверки реестра."
+  fi
+fi
+[[ "$ALLOW_UNSUPPORTED_DEVICE" -eq 1 ]] && warn "ВНИМАНИЕ: применяем профиль на непроверенном устройстве по явному запросу."
 
 step "2/6" "Снимок исходного состояния..."
 SNAP_DIR="$(snapshot_create "$ROOT" "$DIAG")"; ok "Снимок: $SNAP_DIR"
@@ -105,7 +119,7 @@ log "Отключено        : $CNT_DIS"
 log "Пропущено        : $CNT_SKIP"
 log "Изменено настроек: $(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
 log "Ограничено appops: $(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
-log "DNS              : $PRIVATE_DNS"
+log "DNS              : ${PRIVATE_DNS:-без изменений}"
 ok "Снимок: $SNAP_DIR"
 log "${C_BOLD}Команда отката:${C_NC}"
 log "  ./optimize.sh restore $SNAP_DIR"

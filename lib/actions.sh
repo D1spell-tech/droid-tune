@@ -83,6 +83,8 @@ apply_tweaks() {
   if [[ -n "$dns" ]]; then
     settings_apply global private_dns_mode hostname || true
     settings_apply global private_dns_specifier "$dns" || true
+  else
+    info "Private DNS не меняется (передайте --dns=HOST для настройки)."
   fi
   for k in animator_duration_scale window_animation_scale transition_animation_scale; do
     settings_apply global "$k" 0.5 || true

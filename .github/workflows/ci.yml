@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bash:
+    name: Bash checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq shellcheck
+
+      - name: Check Bash syntax
+        run: bash -n optimize.sh lib/*.sh tests/run.sh
+
+      - name: ShellCheck
+        run: shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
+
+      - name: Run offline regression tests
+        run: bash tests/run.sh
+
+  windows:
+    name: Windows CLI smoke test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate CMD entry point
+        shell: cmd
+        run: windows\optimize.cmd --help
+
+      - name: Check CMD encoding and compatibility guard
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("windows/optimize.cmd")
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            throw "windows/optimize.cmd must be UTF-8 without BOM"
+          }
+          $script = Get-Content "windows/optimize.cmd" -Raw
+          if ($script -notmatch 'echo\(!HYPER! \| findstr /c:"3" >nul \|\| set "UNSUPPORTED=1"') {
+            throw "Windows HyperOS compatibility guard must retain its closing quote"
+          }
