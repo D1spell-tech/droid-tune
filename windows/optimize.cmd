@@ -26,7 +26,7 @@ if /i "%~1"=="--allow-unsupported-device" ( set "ALLOW_UNSUPPORTED=1" & shift & 
 if /i "%~1"=="--dns"    ( set "DNS=%~2" & shift & shift & goto parse )
 if /i "%~1"=="-h"       ( goto help )
 if /i "%~1"=="--help"   ( goto help )
-echo [!] Неизвестный аргумент: %~1 & exit /b 2
+echo [WARN] Неизвестный аргумент: %~1 & exit /b 2
 
 :help
 echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--allow-unsupported-device]
@@ -37,7 +37,7 @@ exit /b 0
 echo ======================================================================
 echo  Xiaomi 14T / HyperOS 3 / Android 16 - reversible optimizer (ADB)
 echo ======================================================================
-echo [!] Перед запуском сделайте резервную копию данных. Автор не несёт ответственности за возможные последствия.
+echo [WARN] Перед запуском сделайте резервную копию данных. Автор не несёт ответственности за возможные последствия.
 echo     Никаких fastboot/flash/разделов. Только pm, appops, settings.
 
 where %ADB% >nul 2>&1
@@ -54,7 +54,7 @@ set "STATE="
 for /f "delims=" %%s in ('%ADB% %SER% get-state 2^>nul') do set "STATE=%%s"
 if not "%STATE%"=="device" ( echo [X] adb get-state='%STATE%', ожидалось 'device'. & exit /b 1 )
 echo [OK] adb get-state=device ^(режим: Windows ADB, exec-out без CRLF^)
-if "%DRY%"=="1" echo [!] DRY-RUN: изменения не применяются
+if "%DRY%"=="1" echo [WARN] DRY-RUN: изменения не применяются
 
 if not exist "%DIAG%" mkdir "%DIAG%" >nul
 if not exist "snapshots" mkdir "snapshots" >nul
@@ -67,8 +67,24 @@ call :SH "getprop ro.product.brand" & set "BRAND=!OUT!"
 call :SH "getprop ro.product.device" & set "DEVICE=!OUT!"
 call :SH "getprop ro.product.marketname" & set "MARKET=!OUT!"
 call :SH "getprop ro.build.version.release" & set "ANDROID=!OUT!"
-call :SH "getprop ro.mi.os.version.name" & set "HYPER=!OUT!"
-if "!HYPER!"=="" call :SH "getprop ro.miui.ui.version.name" & set "HYPER=!OUT!"
+call :SH "getprop ro.mi.os.version.name" & set "HYPER_CANDIDATE=!OUT!"
+call :SH "getprop ro.build.type" & set "BUILD_TYPE=!OUT!"
+call :SH "getprop ro.build.tags" & set "BUILD_TAGS=!OUT!"
+call :SH "getprop ro.boot.verifiedbootstate" & set "VERIFIED_BOOT=!OUT!"
+call :SH "getprop ro.boot.vbmeta.device_state" & set "VBMETA_STATE=!OUT!"
+call :SH "getprop ro.build.fingerprint" & set "FINGERPRINT=!OUT!"
+set "HYPEROS_NAME="
+set "FIRMWARE_ORIGIN=unverified"
+if /i not "!BRAND!"=="Xiaomi" goto firmware_checked
+if /i not "!BUILD_TYPE!"=="user" goto firmware_checked
+if /i not "!BUILD_TAGS!"=="release-keys" goto firmware_checked
+if /i not "!VERIFIED_BOOT!"=="green" goto firmware_checked
+if /i not "!FINGERPRINT:~0,7!"=="Xiaomi/" goto firmware_checked
+if /i not "!HYPER_CANDIDATE:~0,2!"=="OS" goto firmware_checked
+set "HYPEROS_NAME=!HYPER_CANDIDATE!"
+set "FIRMWARE_ORIGIN=official_markers"
+:firmware_checked
+set "HYPER=!HYPEROS_NAME!"
 call :SH "getprop ro.build.version.security_patch" & set "PATCH=!OUT!"
 call :SH "getprop ro.product.cpu.abi" & set "ABI=!OUT!"
 call :SH "id" & set "ID=!OUT!"
@@ -80,7 +96,14 @@ call :SH "df -h /data | tail -n 1" & set "DISK=!OUT!"
  echo device=!DEVICE!
  echo marketname=!MARKET!
  echo android=!ANDROID!
- echo hyperos=!HYPER!
+ echo hyperos=!HYPEROS_NAME!
+ echo hyperos_candidate=!HYPER_CANDIDATE!
+ echo firmware_origin=!FIRMWARE_ORIGIN!
+ echo build_type=!BUILD_TYPE!
+ echo build_tags=!BUILD_TAGS!
+ echo verified_boot=!VERIFIED_BOOT!
+ echo vbmeta_device_state=!VBMETA_STATE!
+ echo fingerprint=!FINGERPRINT!
  echo security_patch=!PATCH!
  echo abi=!ABI!
  echo id=!ID!
@@ -89,6 +112,8 @@ call :SH "df -h /data | tail -n 1" & set "DISK=!OUT!"
  echo privilege_mode=adb
 ) > "%DIAG%\props.txt"
 type "%DIAG%\props.txt"
+if defined HYPEROS_NAME echo [OK] HyperOS: !HYPEROS_NAME! ^(official build markers passed^)
+if not defined HYPEROS_NAME echo [WARN] HyperOS не маркируется как официальная: проверка Xiaomi/build tags/Verified Boot/fingerprint не пройдена.
 
 REM exec-out = бинарно-чистый вывод; tr -d '\r' на устройстве = второй контур защиты
 %ADB% %SER% exec-out "pm list packages -f --user 0 | tr -d '\r'" > "%DIAG%\packages_before.txt" 2>nul
@@ -99,6 +124,29 @@ echo [OK] Пакетов: !NPKG!
 %ADB% %SER% exec-out "dumpsys power | grep -i -A 12 'Wake Locks' | head -n 40 | tr -d '\r'" > "%DIAG%\wakelocks.txt" 2>nul
 %ADB% %SER% exec-out "dumpsys jobscheduler | grep -i -m 25 quota | tr -d '\r'" > "%DIAG%\jobscheduler_quota.txt" 2>nul
 %ADB% %SER% exec-out "device_config get activity_manager use_freezer | tr -d '\r'" > "%DIAG%\freezer_probe.txt" 2>nul
+
+REM Extended read-only health and performance diagnostics.
+%ADB% %SER% exec-out "dumpsys battery" > "%DIAG%\battery.txt" 2>&1
+%ADB% %SER% exec-out "for f in capacity temp health status cycle_count charge_full charge_full_design current_now voltage_now technology; do p=/sys/class/power_supply/battery/$f; [ -r $p ] && echo $f=$(cat $p); done" > "%DIAG%\battery_sysfs.txt" 2>&1
+%ADB% %SER% exec-out "dumpsys batterystats --charged | grep -A 45 'Estimated power use' | head -n 55" > "%DIAG%\battery_drain.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/meminfo" > "%DIAG%\meminfo.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/pressure/memory 2>/dev/null" > "%DIAG%\pressure_memory.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/loadavg; echo cores=$(grep -c ^processor /proc/cpuinfo)" > "%DIAG%\cpu_summary.txt" 2>&1
+%ADB% %SER% exec-out "dumpsys cpuinfo | head -n 100" > "%DIAG%\cpuinfo.txt" 2>&1
+%ADB% %SER% exec-out "top -n 1 -b -s cpu 2>/dev/null | head -n 80" > "%DIAG%\top.txt" 2>&1
+%ADB% %SER% exec-out "dumpsys thermalservice" > "%DIAG%\thermalservice.txt" 2>&1
+%ADB% %SER% exec-out "for z in /sys/class/thermal/thermal_zone*; do [ -r $z/temp ] || continue; t=$(cat $z/type 2>/dev/null); v=$(cat $z/temp 2>/dev/null); echo $z,$t,$v; done" > "%DIAG%\thermal_zones.txt" 2>&1
+%ADB% %SER% exec-out "df -k /data" > "%DIAG%\storage.txt" 2>&1
+%ADB% %SER% exec-out "for f in /sys/class/mmc_host/mmc0/mmc0:*/life_time /sys/class/mmc_host/mmc0/mmc0:*/pre_eol_info /sys/devices/platform/*/health_descriptor/life_time_estimation_a /sys/devices/platform/*/health_descriptor/life_time_estimation_b; do [ -r $f ] || continue; echo $(basename $f)=$(cat $f); done" > "%DIAG%\storage_health.txt" 2>&1
+
+where powershell >nul 2>&1
+if not errorlevel 1 (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "windows\diagnostics.ps1" -ReportDirectory "%CD%\%DIAG%"
+  if errorlevel 1 echo [WARN] Не удалось сформировать assessment.txt; исходные диагностики сохранены.
+) else (
+  echo [WARN] PowerShell не найден: расширенный текстовый отчёт не собран.
+)
+
 echo     Android 16: OVERRIDE_QUOTA_ENFORCEMENT_TO_TOP_STARTED_JOBS НЕ применяется; упор на appops.
 
 set "NREC=0"
@@ -116,7 +164,7 @@ for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   )
 )
 echo [OK] Найдено мусорных пакетов: !NREC!
-echo [!] Профиль пакетов предназначен для Xiaomi 14T (degas) / HyperOS 3 / Android 16.
+echo [WARN] Профиль пакетов предназначен для Xiaomi 14T (degas) / HyperOS 3 / Android 16.
 
 if /i "%ACTION%"=="diagnose" (
   echo [OK] Диагностика завершена. Изменений не вносилось. Отчёт: %DIAG%\
@@ -135,21 +183,28 @@ if /i "%ACTION%"=="restore" (
   exit /b 0
 )
 
-if /i "%ACTION%"=="apply" if "%DRY%"=="0" if "%ALLOW_UNSUPPORTED%"=="0" (
-  set "UNSUPPORTED=0"
-  if /i not "!BRAND!"=="Xiaomi" set "UNSUPPORTED=1"
-  echo(!MODEL! | findstr /i /c:"14T" >nul || set "UNSUPPORTED=1"
-  if /i not "!DEVICE!"=="degas" set "UNSUPPORTED=1"
-  if not "!ANDROID!"=="16" set "UNSUPPORTED=1"
-  echo(!HYPER! | findstr /c:"3" >nul || set "UNSUPPORTED=1"
-  if "!UNSUPPORTED!"=="1" (
-    echo [X] Apply заблокирован: профиль рассчитан на Xiaomi 14T (degas) / HyperOS 3 / Android 16.
-    echo     Проверьте registry/packages.tsv и повторите с --allow-unsupported-device на свой риск.
-    exit /b 3
-  )
-)
-if "%ALLOW_UNSUPPORTED%"=="1" echo [!] ВНИМАНИЕ: профиль применяется на непроверенном устройстве по явному запросу.
+if /i not "%ACTION%"=="apply" goto apply_guard_done
+if "%DRY%"=="1" goto apply_guard_done
+if "%ALLOW_UNSUPPORTED%"=="1" goto apply_guard_done
+set "UNSUPPORTED=0"
+set "MODEL_MATCH=0"
+set "MODEL_CHECK=!MODEL:14T=!"
+if /i not "!MODEL_CHECK!"=="!MODEL!" set "MODEL_MATCH=1"
+if /i not "!BRAND!"=="Xiaomi" set "UNSUPPORTED=1"
+if "!MODEL_MATCH!"=="0" set "UNSUPPORTED=1"
+if /i not "!DEVICE!"=="degas" set "UNSUPPORTED=1"
+if not "!ANDROID!"=="16" set "UNSUPPORTED=1"
+if not "!FIRMWARE_ORIGIN!"=="official_markers" set "UNSUPPORTED=1"
+if /i not "!HYPEROS_NAME:~0,3!"=="OS3" set "UNSUPPORTED=1"
+if "!UNSUPPORTED!"=="1" goto unsupported_apply
+goto apply_guard_done
 
+:unsupported_apply
+echo [X] Apply заблокирован: профиль рассчитан на Xiaomi 14T (degas), Android 16 и HyperOS 3 с признаками официальной прошивки.
+echo     Проверьте registry\packages.tsv и прошивку. Для другого устройства используйте --allow-unsupported-device только после проверки.
+exit /b 3
+
+:apply_guard_done
 call :TIMESTAMP
 set "SNAP=snapshots\%TS%"
 mkdir "%SNAP%" >nul 2>&1
@@ -178,7 +233,7 @@ set /a CU=0 & set /a CD=0 & set /a CS=0
 for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   call :ISCRIT "%%a"
   if "!CRIT!"=="1" (
-    echo [!] Защищено critical: %%a
+    echo [WARN] Защищено critical: %%a
     set /a CS+=1
   ) else (
     findstr /x /c:"package:%%a" "%DIAG%\packages_before.txt" >nul 2>&1
@@ -238,7 +293,7 @@ echo [OK] Снимок: %CD%\%SNAP%
 echo   Команда отката:
 echo     optimize.cmd restore %SNAP%
 echo.
-echo [!] Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления.
+echo [WARN] Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления.
 exit /b 0
 
 REM ═══════════════════ Подпрограммы ═══════════════════
@@ -275,7 +330,7 @@ if not errorlevel 1 (
   echo [OK] uninstall -k --user 0: %~1
   set /a CU+=1 & exit /b 0
 )
-echo [!] uninstall %~1: !OUT!
+echo [WARN] uninstall %~1: !OUT!
 echo !OUT! | findstr /i /c:"DELETE_FAILED" >nul
 if errorlevel 1 ( set /a CS+=1 & exit /b 0 )
 :dis
@@ -286,7 +341,7 @@ if not errorlevel 1 (
   echo [OK] disabled-user: %~1
   set /a CD+=1 & exit /b 0
 )
-echo [!] disable-user %~1: !OUT! → fallback appops
+echo [WARN] disable-user %~1: !OUT! → fallback appops
 call :APPOPS "%~1" "RUN_IN_BACKGROUND" "ignore"
 call :APPOPS "%~1" "RUN_ANY_IN_BACKGROUND" "ignore"
 set /a CD+=1

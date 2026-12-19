@@ -8,6 +8,8 @@ source "$ROOT/lib/common.sh"
 source "$ROOT/lib/actions.sh"
 # shellcheck source=/dev/null
 source "$ROOT/lib/snapshot.sh"
+# shellcheck source=/dev/null
+source "$ROOT/lib/assessment.sh"
 
 fail() {
   printf '[FAIL] %s\n' "$1" >&2
@@ -30,16 +32,15 @@ if safe_token 'bad;token' 2>/dev/null; then
 fi
 pass "token validation"
 
-mapfile -t registry_entries < <(load_registry "$ROOT/registry/packages.tsv")
-if (( ${#registry_entries[@]} == 0 )); then
-  fail "package registry is empty"
-fi
-for entry in "${registry_entries[@]}"; do
+registry_count=0
+while IFS= read -r entry; do
   IFS='|' read -r package action description <<< "$entry"
   [[ "$package" =~ ^[A-Za-z0-9._]+$ ]] || fail "invalid package identifier: $package"
   [[ "$action" == "safe_to_remove" || "$action" == "disable_only" || "$action" == "critical" ]] || fail "invalid action: $action"
   [[ -n "$description" ]] || fail "empty description for $package"
-done
+  ((registry_count++))
+done < <(load_registry "$ROOT/registry/packages.tsv")
+(( registry_count > 0 )) || fail "package registry is empty"
 pass "TSV registry structure"
 
 if command -v jq >/dev/null 2>&1; then
@@ -115,6 +116,43 @@ if grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' default" "$COMMAN
 fi
 grep -Fq "settings put global 'window_animation_scale' '1.0'" "$COMMAND_LOG" || fail "restore did not use the recorded settings value"
 pass "restore uses recorded AppOps and settings values"
+
+FIXTURE="$TMP_DIR/assessment-full"
+mkdir -p "$FIXTURE"
+cat > "$FIXTURE/battery.txt" <<'EOF'
+level: 100
+temperature: 320
+health: 2
+status: 5
+EOF
+cat > "$FIXTURE/battery_sysfs.txt" <<'EOF'
+cycle_count=120
+charge_full=5000000
+charge_full_design=5000000
+EOF
+cat > "$FIXTURE/thermalservice.txt" <<'EOF'
+Current thermal status: 0
+EOF
+printf 'thermal_zone0|cpu-therm|40000\nthermal_zone1|battery|32000\n' > "$FIXTURE/thermal_zones.txt"
+printf 'MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n' > "$FIXTURE/meminfo.txt"
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$FIXTURE/pressure_memory.txt"
+printf '0.20 0.30 0.25 1/100 2000\ncores=8\n' > "$FIXTURE/cpu_summary.txt"
+printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE/storage.txt"
+write_system_assessment "$FIXTURE" >/dev/null
+grep -Fq 'Overall condition score: 100/100' "$FIXTURE/assessment.txt" || fail "healthy fixture assessment score mismatch"
+grep -Fq 'Data coverage: 100/100 weighted points' "$FIXTURE/assessment.txt" || fail "full assessment coverage mismatch"
+grep -Fq 'Observations: 1' "$FIXTURE/history_summary.txt" || fail "first history snapshot was not recorded"
+pass "system assessment scores a complete healthy fixture and records history"
+
+FIXTURE_MISSING="$TMP_DIR/assessment-partial"
+mkdir -p "$FIXTURE_MISSING"
+printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE_MISSING/storage.txt"
+write_system_assessment "$FIXTURE_MISSING" >/dev/null
+grep -Fq 'Overall condition score: 100/100' "$FIXTURE_MISSING/assessment.txt" || fail "single available metric should not be fabricated as a failure"
+grep -Fq 'Data coverage: 20/100 weighted points' "$FIXTURE_MISSING/assessment.txt" || fail "missing metrics were incorrectly included in score coverage"
+grep -Fq 'Confidence: LOW' "$FIXTURE_MISSING/assessment.txt" || fail "partial score confidence should be low"
+grep -Fq 'Observations: 1' "$FIXTURE_MISSING/history_summary.txt" || fail "partial history snapshot was not recorded"
+pass "assessment excludes missing metrics and reports low confidence"
 
 bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
 pass "CLI help smoke test"

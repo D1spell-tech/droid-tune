@@ -8,7 +8,7 @@ Droid Tune is an experimental Android diagnostics and tuning toolkit focused on 
 
 ## Current features
 
-- Read-only collection of device properties, Android version, memory and storage information, installed packages, selected process / power diagnostics and system settings.
+- Read-only diagnostics for battery state and estimated drain, RAM and memory pressure, CPU load and top processes, wakelocks, job quotas, thermal status / exposed sensors, storage fullness and available eMMC / UFS health descriptors.
 - Package recommendations based on a curated TSV catalogue.
 - Package actions (safe_to_remove, disable_only, critical) with an additional hard-coded critical-package guard.
 - Local snapshots of package state, original AppOps modes and selected settings before changes.
@@ -25,7 +25,7 @@ Droid Tune does **not** flash firmware, unlock the bootloader, write partitions 
 | Linux / macOS | optimize.sh | ADB |
 | Windows | windows/optimize.cmd | ADB |
 
-A real apply is gated to the exact profile target: Xiaomi 14T (degas), HyperOS 3 and Android 16. Other Xiaomi / Redmi / POCO models are not implicitly supported by this package list. The option --allow-unsupported-device bypasses the gate; use it only after checking every proposed package action for that model and ROM. Diagnose remains read-only and can inspect an unrecognised device.
+A real apply is gated to Xiaomi 14T (degas), Android 16 and HyperOS 3 with official-build markers: Xiaomi brand/fingerprint, user build, release-keys and green Verified Boot. The version is labelled HyperOS only when these markers pass. These local properties are a cautious compatibility signal, not remote cryptographic attestation from Xiaomi. Other Xiaomi / Redmi / POCO models are not implicitly supported by this package list. --allow-unsupported-device bypasses the gate; use it only after reviewing every package action for that model and ROM. Diagnose remains read-only on unrecognised devices.
 
 ## Quick start
 
@@ -104,6 +104,22 @@ Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, 
 | --force-overlay-disable | Set disable_hw_overlay=1 (Bash only; opt-in). |
 | NO_COLOR=1 | Disable coloured output. |
 
+## Diagnostic reports
+
+Both entry points write raw, read-only measurements under `diagnostics/`. Start with `assessment.txt`, then inspect the source files as needed:
+
+- `battery.txt`, `battery_sysfs.txt`, `battery_drain.txt` — charge level, temperature, Android health/status, readable cycle / full-charge capacity fields, and Android's estimated power-use breakdown.
+- `meminfo.txt`, `pressure_memory.txt` — RAM totals and Linux memory-pressure stall information (PSI), when exposed by the build.
+- `cpu_summary.txt`, `cpuinfo.txt`, `top.txt`, `processes.txt` — load average, logical core count, CPU-consuming processes and a process snapshot.
+- `thermalservice.txt`, `thermal_zones.txt` — Android thermal status and sensor readings exposed by the kernel / thermal service.
+- `storage.txt`, `storage_health.txt` — data partition usage and any readable eMMC / UFS lifetime descriptors.
+- Existing power and background-activity reports include `wakelocks.txt`, `jobscheduler_quota.txt` and `activity_processes.txt`.
+- `history.csv` and `history_summary.txt` accumulate repeated snapshots and show observation count plus mean / minimum / maximum.
+
+The overall condition score in `assessment.txt` is a transparent heuristic over the metrics that were actually readable. Its data-coverage value is essential: unavailable sensors or sysfs fields are excluded rather than treated as zero. It is not a percentage of how "optimized" the phone is, a hardware-health certification, or a before/after benchmark. Process count and RAM occupancy alone are not considered problems. See [docs/ASSESSMENT.md](docs/ASSESSMENT.md) for weights, thresholds and limitations.
+
+ADB / Shizuku may not be allowed to read battery capacity, cycle count, thermal zones or storage-health descriptors on every firmware. Such fields are explicitly shown as unavailable; root may expose more, but availability is device- and kernel-dependent. The diagnostic command does not change settings or kill processes.
+
 ## Important limitations
 
 - registry/packages.tsv is the runtime catalogue used by Bash and CMD. A package name match does not make an action safe on every ROM.
@@ -111,7 +127,7 @@ Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, 
 - A snapshot is not a full device backup and cannot restore user data.
 - pm trim-caches clears recreatable app caches. The snapshot cannot restore their contents.
 - Optional package compilation changes generated optimisation artefacts and is not undone by restore.
-- The current diagnostic report is an inspection aid, not a hardware-health score or a before/after benchmark. Successful execution does not prove that battery life or performance improved.
+- The diagnostic score is an inspection aid, not proof of optimization or a before/after benchmark. Successful execution does not prove that battery life or performance improved.
 - After applying changes, reboot and verify calls, SMS, mobile data, Wi-Fi, Bluetooth, NFC, notifications, camera, banking apps and Xiaomi-specific features you rely on.
 
 When unsure, run diagnose, inspect diagnostics/recommendations.txt, then use apply --dry-run. Do not apply a change merely because a package appears in the catalogue.
@@ -120,13 +136,13 @@ When unsure, run diagnose, inspect diagnostics/recommendations.txt, then use app
 
 ```text
 .github/workflows/ci.yml   CI checks
-docs/                     Architecture and registry documentation
+docs/                     Architecture, registry and assessment documentation
 diagnostics/              Generated local reports (ignored)
-lib/                      Bash modules
+lib/                      Bash modules, including read-only assessment
 registry/                 Runtime TSV catalogue and profile metadata
 snapshots/                Local rollback data (ignored)
 tests/                    Offline regression tests
-windows/                  Windows ADB entry point
+windows/                  Windows ADB entry point and diagnostics.ps1
 optimize.sh               Bash CLI entry point
 README.md / README.ru.md  Project documentation
 ```
@@ -146,7 +162,7 @@ When available, also run:
 shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REGISTRY.md](docs/REGISTRY.md) and [SUPPORT.md](SUPPORT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REGISTRY.md](docs/REGISTRY.md), [docs/ASSESSMENT.md](docs/ASSESSMENT.md) and [SUPPORT.md](SUPPORT.md).
 
 ## Roadmap
 

@@ -9,6 +9,12 @@ Notable project changes are recorded here.
 - Fixed snapshot handling so the first recorded AppOps / settings value is retained and restore does not overwrite it with default.
 - Made snapshot directory names collision-resistant.
 - Made ADB serial selection apply to the connection-state check.
-- Added a compatibility gate for apply operations limited to the Xiaomi 14T (corot) / HyperOS 3 / Android 16 profile.
+- Added a compatibility gate for apply operations limited to the Xiaomi 14T (degas) / HyperOS 3 / Android 16 profile.
 - Made Private DNS opt-in instead of changing it automatically.
 - Fixed Windows ADB discovery when adb.exe is present in the repository's platform-tools directory.
+- Expanded read-only diagnostics for battery, CPU/processes, RAM pressure, thermal sensors and storage health.
+- Added a coverage-aware current-state heuristic report; it never treats unreadable metrics as failures and does not claim a before/after performance gain.
+- Restricted the HyperOS label and default apply profile to Xiaomi builds with production / release-key / Verified Boot markers.
+- Reworked the Windows compatibility gate to avoid CMD block parsing errors and to recognise the Xiaomi 14T market name when the product model is a numeric code.
+- Added named thermal-sensor readings where the kernel or Android thermal service exposes them, plus top CPU-consumer snapshots and readable storage-health descriptors.
+- Added docs/ASSESSMENT.md describing the heuristic score, coverage and local history limitations.

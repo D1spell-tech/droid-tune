@@ -4,7 +4,7 @@
 set -u   # НЕ set -e: ошибки pm/appops логируем и продолжаем
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for f in common diagnostics snapshot actions; do
+for f in common diagnostics snapshot actions assessment; do
   [[ -r "$ROOT/lib/$f.sh" ]] || { echo "Отсутствует lib/$f.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
   source "$ROOT/lib/$f.sh"
@@ -77,11 +77,17 @@ fi
 if [[ "$ACTION" == "apply" && "$DRY_RUN" -eq 0 && "$ALLOW_UNSUPPORTED_DEVICE" -eq 0 ]]; then
   DEVICE_BRAND="$(grep '^brand=' "$DIAG/props.txt" | cut -d= -f2- | tr '[:upper:]' '[:lower:]')"
   DEVICE_MODEL="$(grep '^model=' "$DIAG/props.txt" | cut -d= -f2-)"
+  DEVICE_MARKET="$(grep '^marketname=' "$DIAG/props.txt" | cut -d= -f2-)"
   DEVICE_CODENAME="$(grep '^device=' "$DIAG/props.txt" | cut -d= -f2-)"
   HYPEROS_VERSION="$(grep '^hyperos_name=' "$DIAG/props.txt" | cut -d= -f2-)"
+  FIRMWARE_ORIGIN="$(grep '^firmware_origin=' "$DIAG/props.txt" | cut -d= -f2-)"
   ANDROID_VERSION="$(grep '^android=' "$DIAG/props.txt" | cut -d= -f2-)"
-  if [[ "$DEVICE_BRAND" != "xiaomi" || "$DEVICE_MODEL" != *"14T"* || "$DEVICE_CODENAME" != "degas" || "$ANDROID_VERSION" != "16" || "$HYPEROS_VERSION" != *"3"* ]]; then
-    die "Профиль пакетов рассчитан на Xiaomi 14T (degas) / HyperOS 3 / Android 16. Для другого устройства используйте --allow-unsupported-device только после проверки реестра."
+  DEVICE_MODEL_MATCH=0
+  [[ "$DEVICE_MODEL" == *"14T"* || "$DEVICE_MARKET" == *"14T"* ]] && DEVICE_MODEL_MATCH=1
+  if [[ "$DEVICE_BRAND" != "xiaomi" || "$DEVICE_MODEL_MATCH" -ne 1 ||
+        "$DEVICE_CODENAME" != "degas" || "$ANDROID_VERSION" != "16" ||
+        "$FIRMWARE_ORIGIN" != "official_markers" || "$HYPEROS_VERSION" != OS3* ]]; then
+    die "Профиль пакетов рассчитан на Xiaomi 14T (degas) / прошивку с признаками официальной HyperOS 3 / Android 16. Для другого устройства используйте --allow-unsupported-device только после проверки реестра."
   fi
 fi
 [[ "$ALLOW_UNSUPPORTED_DEVICE" -eq 1 ]] && warn "ВНИМАНИЕ: применяем профиль на непроверенном устройстве по явному запросу."

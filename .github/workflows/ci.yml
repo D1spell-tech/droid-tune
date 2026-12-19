@@ -42,7 +42,7 @@ jobs:
         shell: cmd
         run: windows\optimize.cmd --help
 
-      - name: Check CMD encoding and compatibility guard
+      - name: Check CMD encoding, firmware markers and diagnostic parsing
         shell: pwsh
         run: |
           $bytes = [System.IO.File]::ReadAllBytes("windows/optimize.cmd")
@@ -50,6 +50,60 @@ jobs:
             throw "windows/optimize.cmd must be UTF-8 without BOM"
           }
           $script = Get-Content "windows/optimize.cmd" -Raw
-          if ($script -notmatch 'echo\(!HYPER! \| findstr /c:"3" >nul \|\| set "UNSUPPORTED=1"') {
-            throw "Windows HyperOS compatibility guard must retain its closing quote"
+          foreach ($marker in @("official_markers", "HYPEROS_NAME:~0,3", "VERIFIED_BOOT", "FINGERPRINT")) {
+            if ($script -notmatch [regex]::Escape($marker)) { throw "Missing firmware marker check: $marker" }
           }
+          if ($script -match 'echo\\(!HYPER!') {
+            throw "The legacy pipe-based compatibility check must not return"
+          }
+
+          $mockDir = Join-Path $env:TEMP "droid-tune-adb-mock"
+          New-Item -ItemType Directory -Force -Path $mockDir | Out-Null
+          $mockSource = @'
+          using System;
+          public class MockAdb {
+            public static int Main(string[] args) {
+              string command = String.Join(" ", args);
+              if (command.Contains("get-state")) { Console.WriteLine("device"); return 0; }
+              if (command.Contains("getprop ro.product.model")) { Console.WriteLine("2406APNFAG"); return 0; }
+              if (command.Contains("getprop ro.product.brand")) { Console.WriteLine("Xiaomi"); return 0; }
+              if (command.Contains("getprop ro.product.device")) { Console.WriteLine("degas"); return 0; }
+              if (command.Contains("getprop ro.product.marketname")) { Console.WriteLine("Xiaomi 14T"); return 0; }
+              if (command.Contains("getprop ro.build.version.release")) { Console.WriteLine("16"); return 0; }
+              if (command.Contains("getprop ro.mi.os.version.name")) { Console.WriteLine("OS3.0"); return 0; }
+              if (command.Contains("getprop ro.build.type")) { Console.WriteLine("user"); return 0; }
+              if (command.Contains("getprop ro.build.tags")) { Console.WriteLine("release-keys"); return 0; }
+              if (command.Contains("getprop ro.boot.verifiedbootstate")) { Console.WriteLine("green"); return 0; }
+              if (command.Contains("getprop ro.boot.vbmeta.device_state")) { Console.WriteLine("locked"); return 0; }
+              if (command.Contains("getprop ro.build.fingerprint")) { Console.WriteLine("Xiaomi/degas_global/degas:16/BUILD/BUILD:user/release-keys"); return 0; }
+              if (command.Contains("getprop ro.build.version.security_patch")) { Console.WriteLine("2026-10-01"); return 0; }
+              if (command.Contains("getprop ro.product.cpu.abi")) { Console.WriteLine("arm64-v8a"); return 0; }
+              if (command.Contains("dumpsys batterystats")) { return 0; }
+              if (command.Contains("dumpsys battery")) {
+                Console.WriteLine("level: 100");
+                Console.WriteLine("temperature: 320");
+                Console.WriteLine("health: 2");
+                Console.WriteLine("status: 5");
+                return 0;
+              }
+              if (command.Contains("cat /proc/meminfo | grep MemTotal")) { Console.WriteLine("MemTotal: 10485760 kB"); return 0; }
+              if (command.Contains("cat /proc/meminfo")) {
+                Console.WriteLine("MemTotal: 10485760 kB");
+                Console.WriteLine("MemAvailable: 5242880 kB");
+                return 0;
+              }
+              if (command.Contains("cat /proc/loadavg")) { Console.WriteLine("0.20 0.30 0.25 1/100 2000"); Console.WriteLine("cores=8"); return 0; }
+              if (command.Contains("df -h /data")) { Console.WriteLine("/dev/block/dm-60 235G 93G 141G 40% /data/user/0"); return 0; }
+              if (command.Contains("df -k /data")) { Console.WriteLine("Filesystem 1K-blocks Used Available Use% Mounted on"); Console.WriteLine("/dev/block/dm-60 245366784 97281536 147085248 40% /data/user/0"); return 0; }
+              if (command.Contains("id")) { Console.WriteLine("uid=2000(shell) gid=2000(shell)"); return 0; }
+              return 0;
+            }
+          }
+          '@
+          Add-Type -TypeDefinition $mockSource -OutputType ConsoleApplication -OutputAssembly (Join-Path $mockDir "adb.exe")
+          $env:PATH = "$mockDir;$env:PATH"
+          $output = & cmd.exe /d /c "windows\optimize.cmd apply --dry-run" 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw ("CMD dry-run smoke test failed (exit $LASTEXITCODE):" + [Environment]::NewLine + $output) }
+          if ($output -match 'was unexpected at this time') { throw "CMD parser regression: $output" }
+          if ($output -notmatch 'HyperOS: OS3.0') { throw "Official Xiaomi HyperOS markers were not recognized: $output" }
+          if ($output -notmatch 'Overall condition score') { throw "Windows assessment report was not generated: $output" }
