@@ -59,51 +59,77 @@ jobs:
 
           $mockDir = Join-Path $env:TEMP "droid-tune-adb-mock"
           New-Item -ItemType Directory -Force -Path $mockDir | Out-Null
-          $mockSource = @'
-          using System;
-          public class MockAdb {
-            public static int Main(string[] args) {
-              string command = String.Join(" ", args);
-              if (command.Contains("get-state")) { Console.WriteLine("device"); return 0; }
-              if (command.Contains("getprop ro.product.model")) { Console.WriteLine("2406APNFAG"); return 0; }
-              if (command.Contains("getprop ro.product.brand")) { Console.WriteLine("Xiaomi"); return 0; }
-              if (command.Contains("getprop ro.product.device")) { Console.WriteLine("degas"); return 0; }
-              if (command.Contains("getprop ro.product.marketname")) { Console.WriteLine("Xiaomi 14T"); return 0; }
-              if (command.Contains("getprop ro.build.version.release")) { Console.WriteLine("16"); return 0; }
-              if (command.Contains("getprop ro.mi.os.version.name")) { Console.WriteLine("OS3.0"); return 0; }
-              if (command.Contains("getprop ro.build.type")) { Console.WriteLine("user"); return 0; }
-              if (command.Contains("getprop ro.build.tags")) { Console.WriteLine("release-keys"); return 0; }
-              if (command.Contains("getprop ro.boot.verifiedbootstate")) { Console.WriteLine("green"); return 0; }
-              if (command.Contains("getprop ro.boot.vbmeta.device_state")) { Console.WriteLine("locked"); return 0; }
-              if (command.Contains("getprop ro.build.fingerprint")) { Console.WriteLine("Xiaomi/degas_global/degas:16/BUILD/BUILD:user/release-keys"); return 0; }
-              if (command.Contains("getprop ro.build.version.security_patch")) { Console.WriteLine("2026-10-01"); return 0; }
-              if (command.Contains("getprop ro.product.cpu.abi")) { Console.WriteLine("arm64-v8a"); return 0; }
-              if (command.Contains("dumpsys batterystats")) { return 0; }
-              if (command.Contains("dumpsys battery")) {
-                Console.WriteLine("level: 100");
-                Console.WriteLine("temperature: 320");
-                Console.WriteLine("health: 2");
-                Console.WriteLine("status: 5");
-                return 0;
-              }
-              if (command.Contains("cat /proc/meminfo | grep MemTotal")) { Console.WriteLine("MemTotal: 10485760 kB"); return 0; }
-              if (command.Contains("cat /proc/meminfo")) {
-                Console.WriteLine("MemTotal: 10485760 kB");
-                Console.WriteLine("MemAvailable: 5242880 kB");
-                return 0;
-              }
-              if (command.Contains("cat /proc/loadavg")) { Console.WriteLine("0.20 0.30 0.25 1/100 2000"); Console.WriteLine("cores=8"); return 0; }
-              if (command.Contains("df -h /data")) { Console.WriteLine("/dev/block/dm-60 235G 93G 141G 40% /data/user/0"); return 0; }
-              if (command.Contains("df -k /data")) { Console.WriteLine("Filesystem 1K-blocks Used Available Use% Mounted on"); Console.WriteLine("/dev/block/dm-60 245366784 97281536 147085248 40% /data/user/0"); return 0; }
-              if (command.Contains("id")) { Console.WriteLine("uid=2000(shell) gid=2000(shell)"); return 0; }
-              return 0;
-            }
-          }
+          $mockAdb = @'
+          @echo off
+          if /i "%~1"=="get-state" goto state
+          if /i not "%~1"=="exec-out" exit /b 0
+          if /i "%~2"=="getprop ro.product.model" goto model
+          if /i "%~2"=="getprop ro.product.brand" goto brand
+          if /i "%~2"=="getprop ro.product.device" goto device
+          if /i "%~2"=="getprop ro.product.marketname" goto market
+          if /i "%~2"=="getprop ro.build.version.release" goto android
+          if /i "%~2"=="getprop ro.mi.os.version.name" goto hyper
+          if /i "%~2"=="getprop ro.build.type" goto buildtype
+          if /i "%~2"=="getprop ro.build.tags" goto tags
+          if /i "%~2"=="getprop ro.boot.verifiedbootstate" goto verified
+          if /i "%~2"=="getprop ro.boot.vbmeta.device_state" goto vbmeta
+          if /i "%~2"=="getprop ro.build.fingerprint" goto fingerprint
+          if /i "%~2"=="getprop ro.build.version.security_patch" goto patch
+          if /i "%~2"=="getprop ro.product.cpu.abi" goto abi
+          exit /b 0
+          :state
+          echo device
+          exit /b 0
+          :model
+          echo 2406APNFAG
+          exit /b 0
+          :brand
+          echo Xiaomi
+          exit /b 0
+          :device
+          echo degas
+          exit /b 0
+          :market
+          echo Xiaomi 14T
+          exit /b 0
+          :android
+          echo 16
+          exit /b 0
+          :hyper
+          echo OS3.0
+          exit /b 0
+          :buildtype
+          echo user
+          exit /b 0
+          :tags
+          echo release-keys
+          exit /b 0
+          :verified
+          echo green
+          exit /b 0
+          :vbmeta
+          echo locked
+          exit /b 0
+          :fingerprint
+          echo Xiaomi/degas_global/degas:16/BUILD/BUILD:user/release-keys
+          exit /b 0
+          :patch
+          echo 2026-10-01
+          exit /b 0
+          :abi
+          echo arm64-v8a
+          exit /b 0
           '@
-          Add-Type -TypeDefinition $mockSource -OutputType ConsoleApplication -OutputAssembly (Join-Path $mockDir "adb.exe")
+          [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
           $env:PATH = "$mockDir;$env:PATH"
-          $output = & cmd.exe /d /c "windows\optimize.cmd apply --dry-run" 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { throw ("CMD dry-run smoke test failed (exit $LASTEXITCODE):" + [Environment]::NewLine + $output) }
+          $smokeScript = "windows\optimize-smoke.cmd"
+          $cmdText = [System.IO.File]::ReadAllText("windows\optimize.cmd")
+          $cmdText = $cmdText.Replace('set "ADB=adb.exe"', 'set "ADB=adb.cmd"')
+          [System.IO.File]::WriteAllText($smokeScript, $cmdText, [System.Text.UTF8Encoding]::new($false))
+          $output = & cmd.exe /d /c "$smokeScript apply --dry-run" 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          Remove-Item -LiteralPath $smokeScript -Force -ErrorAction SilentlyContinue
+          if ($exitCode -ne 0) { throw ("CMD dry-run smoke test failed (exit $exitCode):" + [Environment]::NewLine + $output) }
           if ($output -match 'was unexpected at this time') { throw "CMD parser regression: $output" }
           if ($output -notmatch 'HyperOS: OS3.0') { throw "Official Xiaomi HyperOS markers were not recognized: $output" }
           if ($output -notmatch 'Overall condition score') { throw "Windows assessment report was not generated: $output" }
