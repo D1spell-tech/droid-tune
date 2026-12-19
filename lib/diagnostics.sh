@@ -74,7 +74,7 @@ run_diagnostics() {
   log "  Будут применены: debloat (uninstall -k → disable-user → appops fallback), appops-квоты,"
   log "  cached_apps_freezer, анимации 0.5, Private DNS $PRIVATE_DNS, trim-caches."
   if [[ "$model" != *"14T"* ]]; then
-    warn "Устройство '$model' не Xiaomi 14T — продолжаем с универсальным безопасным профилем HyperOS 3."; fi
+    warn "Устройство '$model' — используется универсальный профиль HyperOS 3. Для точечной оптимизации под свою модель добавь registry."; fi
   [[ "$android" == "16" ]] || warn "Android '$android' (ожидался 16) — ключи зондируются, не по версии."
   log "Обнаружено: $model · HyperOS '$hyper' · Android $android · режим $MODE"
 }

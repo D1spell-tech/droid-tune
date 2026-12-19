@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 log "════════════════════════════════════════════════════════════════"
-log " Xiaomi 14T · HyperOS 3 / Android 16 · reversible optimizer"
+log " HyperOS 3 / Android 16 · universal reversible optimizer"
 log "════════════════════════════════════════════════════════════════"
 warn "Перед запуском сделайте резервную копию данных. Автор не несёт ответственности за возможные последствия."
 log "Никаких fastboot/flash/разделов/загрузчика. Только pm, appops, settings, cmd package."
