@@ -76,8 +76,8 @@ run_diagnostics() {
   log "  Будут применены: debloat (uninstall -k → disable-user → appops fallback), appops-квоты,"
   dns_note="${PRIVATE_DNS:-не изменяется}"
   log "  cached_apps_freezer, анимации 0.5, Private DNS $dns_note, trim-caches."
-  if { [[ "$brand" != "xiaomi" && "$brand" != "redmi" && "$brand" != "poco" ]] || [[ "$android" != "16" ]] || [[ "$hyper" != *"3"* ]]; }; then
-    warn "Профиль рассчитан на Xiaomi/Redmi/POCO с HyperOS 3 / Android 16. Для другого устройства перед apply требуется отдельная проверка и --allow-unsupported-device."; fi
+  if [[ "$brand" != "xiaomi" || "$model" != *"14T"* || "$device" != "corot" || "$android" != "16" || "$hyper" != *"3"* ]]; then
+    warn "Каталог пакетов предназначен для Xiaomi 14T (corot) / HyperOS 3 / Android 16. Для другого устройства требуется отдельная проверка и --allow-unsupported-device."; fi
   [[ "$android" == "16" ]] || warn "Android '$android' (ожидался 16) — ключи зондируются, не по версии."
   log "Обнаружено: $model · HyperOS '$hyper' · Android $android · режим $MODE"
 }

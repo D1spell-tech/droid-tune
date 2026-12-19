@@ -2,7 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 cd /d "%~dp0.."
-title Xiaomi 14T HyperOS 3 optimizer (ADB)
+title Droid Tune - Android optimizer (ADB)
 
 set "ADB=adb.exe"
 set "SER="
@@ -116,7 +116,7 @@ for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   )
 )
 echo [OK] Найдено мусорных пакетов: !NREC!
-echo !MODEL! | findstr /i /c:"14T" >nul || echo [!] Профиль в первую очередь проверяется на Xiaomi 14T; совместимость других моделей требует проверки.
+echo [!] Профиль пакетов предназначен для Xiaomi 14T (corot) / HyperOS 3 / Android 16.
 
 if /i "%ACTION%"=="diagnose" (
   echo [OK] Диагностика завершена. Изменений не вносилось. Отчёт: %DIAG%\
@@ -137,11 +137,13 @@ if /i "%ACTION%"=="restore" (
 
 if /i "%ACTION%"=="apply" if "%DRY%"=="0" if "%ALLOW_UNSUPPORTED%"=="0" (
   set "UNSUPPORTED=0"
-  if /i not "!BRAND!"=="Xiaomi" if /i not "!BRAND!"=="Redmi" if /i not "!BRAND!"=="POCO" set "UNSUPPORTED=1"
+  if /i not "!BRAND!"=="Xiaomi" set "UNSUPPORTED=1"
+  echo(!MODEL! | findstr /i /c:"14T" >nul || set "UNSUPPORTED=1"
+  if /i not "!DEVICE!"=="corot" set "UNSUPPORTED=1"
   if not "!ANDROID!"=="16" set "UNSUPPORTED=1"
-  echo(!HYPER! | findstr /c:"3" >nul || set "UNSUPPORTED=1
+  echo(!HYPER! | findstr /c:"3" >nul || set "UNSUPPORTED=1"
   if "!UNSUPPORTED!"=="1" (
-    echo [X] Apply заблокирован: профиль проверен только на Xiaomi 14T (corot) / Android 16.
+    echo [X] Apply заблокирован: профиль рассчитан на Xiaomi 14T (corot) / HyperOS 3 / Android 16.
     echo     Проверьте registry/packages.tsv и повторите с --allow-unsupported-device на свой риск.
     exit /b 3
   )

@@ -9,6 +9,6 @@ Notable project changes are recorded here.
 - Fixed snapshot handling so the first recorded AppOps / settings value is retained and restore does not overwrite it with default.
 - Made snapshot directory names collision-resistant.
 - Made ADB serial selection apply to the connection-state check.
-- Added a compatibility gate for apply operations on Xiaomi / Redmi / POCO with HyperOS 3 and Android 16.
+- Added a compatibility gate for apply operations limited to the Xiaomi 14T (corot) / HyperOS 3 / Android 16 profile.
 - Made Private DNS opt-in instead of changing it automatically.
 - Fixed Windows ADB discovery when adb.exe is present in the repository's platform-tools directory.

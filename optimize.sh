@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Xiaomi 14T / HyperOS 3 / Android 16 — обратимая оптимизация (ADB | Shizuku | Root)
+# Droid Tune — обратимая оптимизация Android (ADB | Shizuku | Root)
 # ./optimize.sh [diagnose|apply|restore <dir>] [флаги]
 set -u   # НЕ set -e: ошибки pm/appops логируем и продолжаем
 
@@ -76,10 +76,12 @@ fi
 
 if [[ "$ACTION" == "apply" && "$DRY_RUN" -eq 0 && "$ALLOW_UNSUPPORTED_DEVICE" -eq 0 ]]; then
   DEVICE_BRAND="$(grep '^brand=' "$DIAG/props.txt" | cut -d= -f2- | tr '[:upper:]' '[:lower:]')"
+  DEVICE_MODEL="$(grep '^model=' "$DIAG/props.txt" | cut -d= -f2-)"
+  DEVICE_CODENAME="$(grep '^device=' "$DIAG/props.txt" | cut -d= -f2-)"
   HYPEROS_VERSION="$(grep '^hyperos_name=' "$DIAG/props.txt" | cut -d= -f2-)"
   ANDROID_VERSION="$(grep '^android=' "$DIAG/props.txt" | cut -d= -f2-)"
-  if { [[ "$DEVICE_BRAND" != "xiaomi" && "$DEVICE_BRAND" != "redmi" && "$DEVICE_BRAND" != "poco" ]] || [[ "$ANDROID_VERSION" != "16" ]] || [[ "$HYPEROS_VERSION" != *"3"* ]]; }; then
-    die "Профиль рассчитан на Xiaomi/Redmi/POCO с HyperOS 3 / Android 16. Для другого устройства используйте --allow-unsupported-device только после проверки реестра."
+  if [[ "$DEVICE_BRAND" != "xiaomi" || "$DEVICE_MODEL" != *"14T"* || "$DEVICE_CODENAME" != "corot" || "$ANDROID_VERSION" != "16" || "$HYPEROS_VERSION" != *"3"* ]]; then
+    die "Профиль пакетов рассчитан на Xiaomi 14T (corot) / HyperOS 3 / Android 16. Для другого устройства используйте --allow-unsupported-device только после проверки реестра."
   fi
 fi
 [[ "$ALLOW_UNSUPPORTED_DEVICE" -eq 1 ]] && warn "ВНИМАНИЕ: применяем профиль на непроверенном устройстве по явному запросу."

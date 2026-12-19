@@ -4,7 +4,7 @@
 
 Droid Tune is an experimental Android diagnostics and tuning toolkit focused on Xiaomi devices running HyperOS. The primary engine is Bash; Windows has a separate CMD entry point. Device access is provided through ADB, Shizuku (rish) or root.
 
-> **Current validation target:** Xiaomi 14T (corot), HyperOS 3, Android 16. The catalogue is intended for Xiaomi / Redmi / POCO, but behaviour on other models and ROM builds still requires device-level testing.
+> **Current profile target:** Xiaomi 14T (corot), HyperOS 3, Android 16. The package catalogue has not been validated as a universal Xiaomi / Redmi / POCO debloat list.
 
 ## Current features
 
@@ -25,7 +25,7 @@ Droid Tune does **not** flash firmware, unlock the bootloader, write partitions 
 | Linux / macOS | optimize.sh | ADB |
 | Windows | windows/optimize.cmd | ADB |
 
-A real apply is gated to Xiaomi / Redmi / POCO devices reporting HyperOS 3 and Android 16. This is a compatibility check, **not** a claim that every matching model has been tested. The option --allow-unsupported-device bypasses the gate; use it only after reviewing the catalogue and understanding the consequences. Diagnose remains read-only and can inspect an unrecognised device.
+A real apply is gated to the exact profile target: Xiaomi 14T (corot), HyperOS 3 and Android 16. Other Xiaomi / Redmi / POCO models are not implicitly supported by this package list. The option --allow-unsupported-device bypasses the gate; use it only after checking every proposed package action for that model and ROM. Diagnose remains read-only and can inspect an unrecognised device.
 
 ## Quick start
 
@@ -152,7 +152,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 Planned, not yet implemented:
 
-- Device-specific profiles with explicit compatibility and risk metadata.
+- Additional device-specific profiles with explicit compatibility and risk metadata.
 - Repeatable before/after measurements for selected metrics.
 - Deeper battery, thermal and storage diagnostics where reliable device data is available.
 - Structured reports and broader regression coverage for both entry points.
