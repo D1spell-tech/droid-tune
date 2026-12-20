@@ -137,7 +137,8 @@ jobs:
           :success
           echo __DROID_TUNE_RC__0
           exit /b 0
-          '@          [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
+          '@
+          [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
           $env:PATH = "$mockDir;$env:PATH"
           $smokeScript = "windows\optimize-smoke.cmd"
           $cmdText = [System.IO.File]::ReadAllText("windows\optimize.cmd")
