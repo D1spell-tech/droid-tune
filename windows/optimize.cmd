@@ -219,9 +219,9 @@ set "SNAP=snapshots\%TS%"
 mkdir "%SNAP%" >nul 2>&1
 copy /y "%DIAG%\packages_before.txt" "%SNAP%\packages_before.txt" >nul
 copy /y "%DIAG%\props.txt"           "%SNAP%\props.txt"           >nul
-if exist "%SNAP%\state.tsv" del "%SNAP%\state.tsv" >nul
-if exist "%SNAP%\settings_before.txt" del "%SNAP%\settings_before.txt" >nul
-if exist "%SNAP%\appops_before.txt" del "%SNAP%\appops_before.txt" >nul
+type nul > "%SNAP%\state.tsv"
+type nul > "%SNAP%\settings_before.txt"
+type nul > "%SNAP%\appops_before.txt"
 (
  echo {
  echo   "timestamp": "%TS%",
@@ -310,7 +310,18 @@ if "%DRY%"=="0" (
   call :SETVAL "global" "transition_animation_scale" "0"
   if "%TRIM_CACHES%"=="1" (
     call :SH "pm trim-caches 999999999"
-    echo [·] trim-caches: !OUT!
+    if errorlevel 1 (
+      echo [WARN] trim-caches завершился ошибкой: !OUT!
+      set /a APPLY_ERRORS+=1
+    ) else (
+      echo !OUT! | findstr /i /c:"Error:" /c:"Unknown" >nul
+      if not errorlevel 1 (
+        echo [WARN] trim-caches: !OUT!
+        set /a APPLY_ERRORS+=1
+      ) else (
+        echo [OK] Запрос trim-caches выполнен.
+      )
+    )
   ) else (
     echo [·] trim-caches пропущен ^(необязательная опция --trim-caches^).
   )
@@ -528,6 +539,7 @@ REM Возвращает APPMODE=явный режим или __DEFAULT__ при
 set "APPMODE=__DEFAULT__"
 call :SH "appops get %~1 %~2"
 if errorlevel 1 exit /b 1
+if not defined OUT exit /b 1
 echo !OUT! | findstr /i /c:"Error:" /c:"Unknown operation" /c:"Can't find" >nul
 if not errorlevel 1 exit /b 1
 set "APP_LINE=!OUT:*%~2:=!"
