@@ -184,8 +184,10 @@ if /i "%ACTION%"=="restore" (
   echo.
   echo [2/6] Откат из %RESTORE_DIR%...
   call :RESTORE "%RESTORE_DIR%"
+  set "RESTORE_EXIT=!ERRORLEVEL!"
   echo [6/6] Готово. Перезагрузите устройство; проверьте звонки, SMS, BT, Wi-Fi, камеру, уведомления.
   call :REPORT
+  if not "!RESTORE_EXIT!"=="0" exit /b 1
   exit /b 0
 )
 
@@ -211,6 +213,7 @@ echo     Проверьте registry\packages.tsv и прошивку. Для д
 exit /b 3
 
 :apply_guard_done
+set /a APPLY_ERRORS=0
 call :TIMESTAMP
 set "SNAP=snapshots\%TS%"
 mkdir "%SNAP%" >nul 2>&1
@@ -297,8 +300,8 @@ echo.
 echo [5/6] DNS / анимации / очистка кэша...
 if "%DRY%"=="0" (
   if defined DNS (
-    call :SETVAL "global" "private_dns_mode" "hostname"
     call :SETVAL "global" "private_dns_specifier" "%DNS%"
+    call :SETVAL "global" "private_dns_mode" "hostname"
   ) else (
     echo [·] Private DNS не меняется.
   )
@@ -323,12 +326,18 @@ echo   Отключено    : !CDIS!
 echo   Пропущено    : !CS!
 if defined DNS (set "DNS_LABEL=%DNS%") else set "DNS_LABEL=без изменений"
 echo   DNS          : !DNS_LABEL!
+echo   Подтверждено настроек/AppOps : см. state.tsv
+echo   Ошибок/неподтверждений       : !APPLY_ERRORS!
 echo [OK] Снимок: %CD%\%SNAP%
 echo   Команда отката:
 echo     optimize.cmd restore %SNAP%
 echo.
 echo [WARN] Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления.
 call :REPORT
+if not "!APPLY_ERRORS!"=="0" (
+  echo [WARN] Применение завершилось частично. Проверьте ошибки выше и используйте снимок для отката.
+  exit /b 1
+)
 exit /b 0
 
 REM ═══════════════════ Подпрограммы ═══════════════════
@@ -365,10 +374,30 @@ exit /b 0
 exit /b 0
 
 :SH
-REM %~1 = команда устройства; результат в OUT (exec-out, без CRLF)
+REM %~1 = команда устройства; OUT получает вывод, SH_RC — код удалённой команды.
+REM exec-out сам по себе не гарантирует передачу remote exit-code, поэтому добавляем маркер.
 set "OUT="
-for /f "delims=" %%o in ('%ADB% %SER% exec-out "%~1" 2^>^&1') do set "OUT=!OUT!%%o "
+set "SH_REMOTE_RC="
+set "SH_RC=127"
+set "SH_TMP=%TEMP%\droid-tune-sh-%RANDOM%-%RANDOM%.tmp"
+%ADB% %SER% exec-out "%~1; echo __DROID_TUNE_RC__$?" > "%SH_TMP%" 2>&1
+set "ADB_RC=!ERRORLEVEL!"
+for /f "usebackq delims=" %%o in ("%SH_TMP%") do (
+  set "SH_LINE=%%o"
+  if "!SH_LINE:~0,17!"=="__DROID_TUNE_RC__" (
+    set "SH_REMOTE_RC=!SH_LINE:__DROID_TUNE_RC__=!"
+  ) else (
+    set "OUT=!OUT!%%o "
+  )
+)
+del "%SH_TMP%" >nul 2>&1
+if defined SH_REMOTE_RC (
+  set "SH_RC=!SH_REMOTE_RC!"
+) else (
+  set "SH_RC=!ADB_RC!"
+)
 set "OUT=!OUT:~0,-1!"
+if not "!SH_RC!"=="0" exit /b 1
 exit /b 0
 
 :TIMESTAMP
@@ -389,32 +418,68 @@ exit /b 0
 :DEBLOAT
 if "%DRY%"=="1" ( echo [dry] %~2 %~1 & exit /b 0 )
 if /i "%~2"=="disable_only" goto :dis
+
 call :SH "pm uninstall -k --user 0 %~1"
-echo !OUT! | findstr /i /c:"Success" >nul
-if not errorlevel 1 (
-  >>"%SNAP%\state.tsv" echo uninstalled^|%~1
-  echo [OK] uninstall -k --user 0: %~1
-  set /a CU+=1 & exit /b 0
+if errorlevel 1 (
+  echo [WARN] uninstall %~1 завершился ошибкой: !OUT!
+  goto :dis
 )
-echo [WARN] uninstall %~1: !OUT!
-echo !OUT! | findstr /i /c:"DELETE_FAILED" >nul
-if errorlevel 1 ( set /a CS+=1 & exit /b 0 )
+echo !OUT! | findstr /i /c:"Error:" /c:"DELETE_FAILED" >nul
+if not errorlevel 1 (
+  echo [WARN] uninstall %~1: !OUT!
+  goto :dis
+)
+call :SH "pm list packages --user 0"
+if errorlevel 1 (
+  echo [WARN] Не удалось проверить результат uninstall для %~1
+  set /a APPLY_ERRORS+=1
+  goto :dis
+)
+if not "!OUT:package:%~1=!"=="!OUT!" (
+  echo [WARN] uninstall %~1 сообщил об успехе, но пакет всё ещё установлен
+  goto :dis
+)
+>>"%SNAP%\state.tsv" echo uninstalled^|%~1
+echo [OK] uninstall подтверждён Package Manager: %~1
+set /a CU+=1
+exit /b 0
+
 :dis
 call :SH "pm disable-user --user 0 %~1"
-echo !OUT! | findstr /i /c:"disabled" /c:"Success" >nul
-if not errorlevel 1 (
-  >>"%SNAP%\state.tsv" echo disabled^|%~1
-  echo [OK] disabled-user: %~1
-  set /a CDIS+=1 & exit /b 0
+if errorlevel 1 (
+  echo [WARN] disable-user %~1 завершился ошибкой: !OUT!
+  goto :appops_fallback
 )
-echo [WARN] disable-user %~1: !OUT! → fallback appops
-call :APPOPS "%~1" "RUN_IN_BACKGROUND" "ignore"
-call :APPOPS "%~1" "RUN_ANY_IN_BACKGROUND" "ignore"
+call :SH "pm list packages -d --user 0"
+if errorlevel 1 (
+  echo [WARN] Не удалось проверить состояние disable-user для %~1
+  set /a APPLY_ERRORS+=1
+  goto :appops_fallback
+)
+if "!OUT:package:%~1=!"=="!OUT!" (
+  echo [WARN] disable-user %~1 не подтверждён Package Manager: !OUT!
+  goto :appops_fallback
+)
+>>"%SNAP%\state.tsv" echo disabled^|%~1
+echo [OK] disabled-user подтверждён: %~1
 set /a CDIS+=1
 exit /b 0
 
+:appops_fallback
+echo [WARN] disable-user %~1 не сработал, пробуем AppOps
+call :APPOPS "%~1" "RUN_IN_BACKGROUND" "ignore"
+set "APPOPS_FIRST=!ERRORLEVEL!"
+call :APPOPS "%~1" "RUN_ANY_IN_BACKGROUND" "ignore"
+set "APPOPS_SECOND=!ERRORLEVEL!"
+if "!APPOPS_FIRST!"=="0" if "!APPOPS_SECOND!"=="0" (
+  set /a CDIS+=1
+) else (
+  echo [WARN] AppOps применён не полностью для %~1
+)
+exit /b 0
+
 :APPOPS
-REM %~1 pkg, %~2 op, %~3 mode; исходное значение фиксируем ДО изменения
+REM %~1 pkg, %~2 op, %~3 mode; исходный режим читаем и сохраняем до изменения.
 if "%DRY%"=="1" exit /b 0
 set "SAVE_OLD=1"
 if exist "%SNAP%\appops_before.txt" (
@@ -422,19 +487,69 @@ if exist "%SNAP%\appops_before.txt" (
   if not errorlevel 1 set "SAVE_OLD=0"
 )
 if "!SAVE_OLD!"=="1" (
-  call :SH "appops get %~1 %~2"
-  set "OLD=!OUT!"
-  for /f "tokens=2 delims=:;" %%m in ("!OLD!") do set "OLD=%%m"
-  set "OLD=!OLD: =!"
-  if not defined OLD set "OLD=__DEFAULT__"
-  >>"%SNAP%\appops_before.txt" echo %~1^|%~2^|!OLD!
+  call :APPOPS_GET "%~1" "%~2"
+  if errorlevel 1 (
+    echo [WARN] Не удалось прочитать исходный AppOps %~1 %~2
+    set /a APPLY_ERRORS+=1
+    exit /b 1
+  )
+  >>"%SNAP%\appops_before.txt" echo %~1^|%~2^|!APPMODE!
 )
 call :SH "appops set %~1 %~2 %~3"
+if errorlevel 1 (
+  echo [WARN] appops set %~1 %~2 завершился ошибкой: !OUT!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+echo !OUT! | findstr /i /c:"Error:" /c:"Unknown operation" >nul
+if not errorlevel 1 (
+  echo [WARN] appops set %~1 %~2: !OUT!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+call :APPOPS_GET "%~1" "%~2"
+if errorlevel 1 (
+  echo [WARN] Не удалось прочитать AppOps после изменения: %~1 %~2
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+if /i not "!APPMODE!"=="%~3" (
+  echo [WARN] AppOps %~1 %~2: ожидалось %~3, прочитано !APPMODE!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
 >>"%SNAP%\state.tsv" echo appops^|%~1^|%~2
+echo [OK] AppOps %~1 %~2 подтверждён: !APPMODE!
 exit /b 0
+
+:APPOPS_GET
+REM Возвращает APPMODE=явный режим или __DEFAULT__ при отсутствии override.
+set "APPMODE=__DEFAULT__"
+call :SH "appops get %~1 %~2"
+if errorlevel 1 exit /b 1
+echo !OUT! | findstr /i /c:"Error:" /c:"Unknown operation" /c:"Can't find" >nul
+if not errorlevel 1 exit /b 1
+set "APP_LINE=!OUT:*%~2:=!"
+if not "!APP_LINE!"=="!OUT!" (
+  for /f "tokens=1 delims=; " %%m in ("!APP_LINE!") do set "APPMODE=%%m"
+)
+if /i "!APPMODE!"=="__DEFAULT__" exit /b 0
+for %%m in (allow ignore deny default foreground foreground-service errored) do (
+  if /i "!APPMODE!"=="%%m" exit /b 0
+)
+exit /b 1
 
 :GETSET
 call :SH "settings get %~1 %~2"
+if errorlevel 1 (
+  set "VAL=__READ_ERROR__"
+  exit /b 1
+)
+echo !OUT! | findstr /i /c:"Error:" /c:"Invalid setting" >nul
+if not errorlevel 1 (
+  set "VAL=__READ_ERROR__"
+  exit /b 1
+)
 set "VAL=!OUT!"
 if /i "!VAL!"=="null" set "VAL=__NULL__"
 if not defined VAL set "VAL=__NULL__"
@@ -442,44 +557,138 @@ exit /b 0
 
 :SETVAL
 call :GETSET "%~1" "%~2"
->>"%SNAP%\settings_before.txt" echo %~1^|%~2^|!VAL!
+if errorlevel 1 (
+  echo [WARN] Не удалось прочитать исходное значение settings %~1 %~2; изменение пропущено.
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+set "SAVE_OLD=1"
+if exist "%SNAP%\settings_before.txt" (
+  findstr /l /b /i /c:"%~1|%~2|" "%SNAP%\settings_before.txt" >nul 2>&1
+  if not errorlevel 1 set "SAVE_OLD=0"
+)
+if "!SAVE_OLD!"=="1" >>"%SNAP%\settings_before.txt" echo %~1^|%~2^|!VAL!
+
 call :SH "settings put %~1 %~2 %~3"
-echo [·] settings put %~1 %~2 = %~3 ^(было !VAL!^)
+if errorlevel 1 (
+  echo [WARN] settings put %~1 %~2 завершился ошибкой: !OUT!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+echo !OUT! | findstr /i /c:"Error:" /c:"Invalid" >nul
+if not errorlevel 1 (
+  echo [WARN] settings put %~1 %~2: !OUT!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+call :GETSET "%~1" "%~2"
+if errorlevel 1 (
+  echo [WARN] Не удалось прочитать settings %~1 %~2 после изменения.
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
+if not "!VAL!"=="%~3" (
+  echo [WARN] settings %~1 %~2: ожидалось %~3, прочитано !VAL!
+  set /a APPLY_ERRORS+=1
+  exit /b 1
+)
 >>"%SNAP%\state.tsv" echo setting^|%~1^|%~2
+echo [OK] settings %~1 %~2 подтверждён: !VAL!
 exit /b 0
 
 :RESTORE
-REM %~1 = каталог снимка
+REM %~1 = каталог снимка. Каждую операцию подтверждаем чтением после записи.
 set "D=%~1"
+set /a RESTORE_ERRORS=0
 if exist "%D%\state.tsv" (
   for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%D%\state.tsv") do (
     if /i "%%a"=="uninstalled" (
-      echo [·] pm install-existing --user 0 %%b
       call :SH "pm install-existing --user 0 %%b"
+      if errorlevel 1 (
+        echo [WARN] install-existing %%b: !OUT!
+        set /a RESTORE_ERRORS+=1
+      )
       call :SH "pm enable --user 0 %%b"
+      if errorlevel 1 (
+        echo [WARN] pm enable %%b: !OUT!
+        set /a RESTORE_ERRORS+=1
+      )
     )
-    if /i "%%a"=="disabled" ( echo [·] pm enable --user 0 %%b & call :SH "pm enable --user 0 %%b" )
+    if /i "%%a"=="disabled" (
+      call :SH "pm enable --user 0 %%b"
+      if errorlevel 1 (
+        echo [WARN] pm enable %%b: !OUT!
+        set /a RESTORE_ERRORS+=1
+      ) else (
+        call :SH "pm list packages -d --user 0"
+        if errorlevel 1 (
+          echo [WARN] Не удалось проверить откат пакета %%b
+          set /a RESTORE_ERRORS+=1
+        ) else if not "!OUT:package:%%b=!"=="!OUT!" (
+          echo [WARN] Пакет %%b остался отключённым после pm enable
+          set /a RESTORE_ERRORS+=1
+        )
+      )
+    )
   )
 )
 if exist "%D%\appops_before.txt" (
   for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%D%\appops_before.txt") do (
+    set "EXPECTED=%%c"
     set "OLD=%%c"
     if /i "!OLD!"=="__DEFAULT__" set "OLD=default"
-    echo [·] appops set %%a %%b = !OLD!
     call :SH "appops set %%a %%b !OLD!"
+    if errorlevel 1 (
+      echo [WARN] appops restore %%a %%b: !OUT!
+      set /a RESTORE_ERRORS+=1
+    ) else (
+      call :APPOPS_GET "%%a" "%%b"
+      if errorlevel 1 (
+        echo [WARN] Не удалось проверить откат AppOps %%a %%b
+        set /a RESTORE_ERRORS+=1
+      ) else if /i "!EXPECTED!"=="__DEFAULT__" (
+        if /i not "!APPMODE!"=="__DEFAULT__" (
+          echo [WARN] AppOps %%a %%b: ожидался default, прочитано !APPMODE!
+          set /a RESTORE_ERRORS+=1
+        )
+      ) else if /i not "!APPMODE!"=="!EXPECTED!" (
+        echo [WARN] AppOps %%a %%b: ожидалось !EXPECTED!, прочитано !APPMODE!
+        set /a RESTORE_ERRORS+=1
+      )
+    )
   )
 )
 if exist "%D%\settings_before.txt" (
   for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%D%\settings_before.txt") do (
-    set "OLD=%%c"
-    if /i "!OLD!"=="__NULL__" (
-      echo [·] settings delete %%a %%b
+    set "EXPECTED=%%c"
+    if /i "%%c"=="__NULL__" (
       call :SH "settings delete %%a %%b"
     ) else (
-      echo [·] settings put %%a %%b = !OLD! ^(исходное^)
-      call :SH "settings put %%a %%b !OLD!"
+      call :SH "settings put %%a %%b %%c"
+    )
+    if errorlevel 1 (
+      echo [WARN] settings restore %%a %%b: !OUT!
+      set /a RESTORE_ERRORS+=1
+    ) else (
+      call :GETSET "%%a" "%%b"
+      if errorlevel 1 (
+        echo [WARN] Не удалось проверить откат settings %%a %%b
+        set /a RESTORE_ERRORS+=1
+      ) else if /i "!EXPECTED!"=="__NULL__" (
+        if /i not "!VAL!"=="__NULL__" (
+          echo [WARN] settings %%a %%b: ожидался null, прочитано !VAL!
+          set /a RESTORE_ERRORS+=1
+        )
+      ) else if not "!VAL!"=="!EXPECTED!" (
+        echo [WARN] settings %%a %%b: ожидалось !EXPECTED!, прочитано !VAL!
+        set /a RESTORE_ERRORS+=1
+      )
     )
   )
 )
-echo [OK] Откат завершён.
+if not "!RESTORE_ERRORS!"=="0" (
+  echo [WARN] Откат завершился с ошибками: !RESTORE_ERRORS!. Проверьте сообщения выше.
+  exit /b 1
+)
+echo [OK] Откат завершён; AppOps и settings проверены чтением.
 exit /b 0
