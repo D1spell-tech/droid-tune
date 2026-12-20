@@ -29,12 +29,19 @@ A real apply is gated to Xiaomi 14T (degas), Android 16 and HyperOS 3 with offic
 
 ## Quick start
 
+Clone the repository and enter its directory before following the platform-specific instructions:
+
+```sh
+git clone https://github.com/D1spell-tech/droid-tune.git
+cd droid-tune
+```
+
 ### Termux + Shizuku
 
 1. Install required command-line tools:
 
    ```sh
-   pkg update && pkg install -y bash coreutils grep sed gawk
+   pkg update && pkg install -y git bash coreutils grep sed gawk
    ```
 
 2. Enable Wireless debugging, start Shizuku and grant Termux access.

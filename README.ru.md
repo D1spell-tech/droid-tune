@@ -29,12 +29,19 @@ Droid Tune **не** прошивает устройство, не разблок
 
 ## Быстрый запуск
 
+Сначала клонируйте репозиторий и перейдите в его каталог:
+
+```sh
+git clone https://github.com/D1spell-tech/droid-tune.git
+cd droid-tune
+```
+
 ### Termux + Shizuku
 
 1. Установите необходимые консольные инструменты:
 
    ```sh
-   pkg update && pkg install -y bash coreutils grep sed gawk
+   pkg update && pkg install -y git bash coreutils grep sed gawk
    ```
 
 2. Включите «Отладку по Wi-Fi», запустите Shizuku и выдайте Termux доступ.
