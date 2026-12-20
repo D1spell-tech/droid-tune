@@ -146,4 +146,6 @@ jobs:
           if ($exitCode -ne 0) { throw ("CMD dry-run smoke test failed (exit $exitCode):" + [Environment]::NewLine + $output) }
           if ($output -match 'was unexpected at this time') { throw "CMD parser regression: $output" }
           if ($output -notmatch 'HyperOS: OS3.0') { throw "Official Xiaomi HyperOS markers were not recognized: $output" }
-          if ($output -notmatch 'Overall condition score') { throw "Windows assessment report was not generated: $output" }
+          if ($output -notmatch 'OVERALL HEALTH:') { throw "Windows health report was not generated: $output" }
+          if ($output -notmatch 'ROOT-CAUSE CONTRIBUTION') { throw "Windows root-cause breakdown was not rendered: $output" }
+          if ($output -match 'вЂ|â€|Ð') { throw "Console output contains likely mojibake: $output" }
