@@ -38,7 +38,7 @@ while IFS= read -r entry; do
   [[ "$package" =~ ^[A-Za-z0-9._]+$ ]] || fail "invalid package identifier: $package"
   [[ "$action" == "safe_to_remove" || "$action" == "disable_only" || "$action" == "critical" ]] || fail "invalid action: $action"
   [[ -n "$description" ]] || fail "empty description for $package"
-  ((registry_count++))
+  registry_count=$((registry_count + 1))
 done < <(load_registry "$ROOT/registry/packages.tsv")
 (( registry_count > 0 )) || fail "package registry is empty"
 pass "TSV registry structure"
@@ -59,6 +59,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$TMP_DIR/snapshots" "$TMP_DIR/diagnostics"
+
 MODE="unit-test"
 device_prop() {
   printf 'test-device\n'
@@ -78,15 +79,40 @@ mkdir -p "$SNAP_DIR"
 COMMAND_LOG="$TMP_DIR/commands.log"
 APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
 SETTINGS_RESPONSE='1.0'
+FAIL_COMMAND=""
+IGNORE_SETTINGS_WRITE=0
 
 sh_exec() {
   printf '%s\n' "$1" >> "$COMMAND_LOG"
+  if [[ -n "$FAIL_COMMAND" && "$1" == "$FAIL_COMMAND" ]]; then
+    printf 'Error: simulated command failure\n'
+    return 1
+  fi
   case "$1" in
-    "appops get 'com.example.test' 'RUN_IN_BACKGROUND'")
+    "appops get 'com.example.test' 'RUN_IN_BACKGROUND'"|\
+    "appops get 'com.example.default' 'RUN_IN_BACKGROUND'")
       printf '%s\n' "$APPOPS_RESPONSE"
+      ;;
+    appops\ set\ *\ RUN_IN_BACKGROUND\ ignore)
+      APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
+      ;;
+    appops\ set\ *\ RUN_IN_BACKGROUND\ allow)
+      APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
+      ;;
+    appops\ set\ *\ RUN_IN_BACKGROUND\ default)
+      APPOPS_RESPONSE=$'No operations.\nDefault mode: allow'
       ;;
     "settings get global window_animation_scale")
       printf '%s\n' "$SETTINGS_RESPONSE"
+      ;;
+    "settings put global 'window_animation_scale' '0'")
+      [[ "$IGNORE_SETTINGS_WRITE" -eq 1 ]] || SETTINGS_RESPONSE='0'
+      ;;
+    "settings put global 'window_animation_scale' '1.0'")
+      SETTINGS_RESPONSE='1.0'
+      ;;
+    "settings put global 'window_animation_scale' ''"|"settings delete global 'window_animation_scale'")
+      SETTINGS_RESPONSE='null'
       ;;
   esac
   return 0
@@ -100,6 +126,7 @@ saved_count="$(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
 [[ "$(cat "$SNAP_DIR/appops_before.txt")" == 'com.example.test|RUN_IN_BACKGROUND|allow' ]] || fail "AppOps snapshot did not preserve the first value"
 pass "snapshot keeps the first AppOps value"
 
+SETTINGS_RESPONSE='1.0'
 settings_save global window_animation_scale
 SETTINGS_RESPONSE='0.5'
 settings_save global window_animation_scale
@@ -108,14 +135,78 @@ saved_count="$(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
 [[ "$(cat "$SNAP_DIR/settings_before.txt")" == 'global|window_animation_scale|1.0' ]] || fail "settings snapshot did not preserve the first value"
 pass "snapshot keeps the first settings value"
 
+APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
+appops_apply com.example.test RUN_IN_BACKGROUND ignore || fail "successful AppOps change was not verified"
+[[ "$APPOPS_RESPONSE" == 'RUN_IN_BACKGROUND: ignore' ]] || fail "AppOps mock did not reflect the applied mode"
+grep -Fq 'appops|com.example.test|RUN_IN_BACKGROUND' "$SNAP_DIR/state.tsv" || fail "verified AppOps operation was not recorded"
+pass "AppOps apply checks readback before recording success"
+
+SETTINGS_RESPONSE='1.0'
+settings_apply global window_animation_scale 0 || fail "successful settings change was not verified"
+[[ "$SETTINGS_RESPONSE" == '0' ]] || fail "settings mock did not reflect the applied value"
+grep -Fq 'setting|global|window_animation_scale' "$SNAP_DIR/state.tsv" || fail "verified setting was not recorded"
+pass "settings apply checks readback before recording success"
+
+state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'deny'"
+if appops_apply com.example.test RUN_IN_BACKGROUND deny; then
+  fail "AppOps setter failure was reported as success"
+fi
+FAIL_COMMAND=""
+new_state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+[[ "$new_state_count" == "$state_count" ]] || fail "failed AppOps write was recorded as applied"
+
+FAIL_COMMAND="settings put global 'window_animation_scale' '5'"
+if settings_apply global window_animation_scale 5; then
+  fail "settings setter failure was reported as success"
+fi
+FAIL_COMMAND=""
+new_state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+[[ "$new_state_count" == "$state_count" ]] || fail "failed settings write was recorded as applied"
+pass "failed writes are not recorded as applied"
+
+IGNORE_SETTINGS_WRITE=1
+if settings_apply global window_animation_scale 7; then
+  fail "settings readback mismatch was reported as success"
+fi
+IGNORE_SETTINGS_WRITE=0
+pass "settings readback mismatch is detected"
+
 printf 'appops|com.example.test|RUN_IN_BACKGROUND\nsetting|global|window_animation_scale\n' > "$SNAP_DIR/state.tsv"
-do_restore "$SNAP_DIR" >/dev/null
+APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
+SETTINGS_RESPONSE='0'
+do_restore "$SNAP_DIR" >/dev/null || fail "valid restore returned an error"
 grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'" "$COMMAND_LOG" || fail "restore did not use the recorded AppOps value"
 if grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' default" "$COMMAND_LOG"; then
-  fail "restore overwrote the recorded AppOps value with default"
+  fail "restore overwrote the recorded explicit AppOps value with default"
 fi
 grep -Fq "settings put global 'window_animation_scale' '1.0'" "$COMMAND_LOG" || fail "restore did not use the recorded settings value"
-pass "restore uses recorded AppOps and settings values"
+[[ "$APPOPS_RESPONSE" == 'RUN_IN_BACKGROUND: allow' ]] || fail "AppOps restore readback did not match"
+[[ "$SETTINGS_RESPONSE" == '1.0' ]] || fail "settings restore readback did not match"
+pass "restore replays and verifies recorded AppOps and settings values"
+
+SNAP_DIR="$TMP_DIR/default-snapshot"
+mkdir -p "$SNAP_DIR"
+: > "$SNAP_DIR/appops_before.txt"
+: > "$SNAP_DIR/settings_before.txt"
+: > "$SNAP_DIR/state.tsv"
+APPOPS_RESPONSE=$'No operations.\nDefault mode: allow'
+appops_save com.example.default RUN_IN_BACKGROUND || fail "could not save default AppOps state"
+[[ "$(cat "$SNAP_DIR/appops_before.txt")" == 'com.example.default|RUN_IN_BACKGROUND|__DEFAULT__' ]] ||
+  fail "appops getter did not preserve absence of an explicit override"
+appops_apply com.example.default RUN_IN_BACKGROUND ignore || fail "could not apply AppOps after default snapshot"
+appops_restore_one com.example.default RUN_IN_BACKGROUND __DEFAULT__ || fail "could not restore default AppOps mode"
+[[ "$APPOPS_RESPONSE" == $'No operations.\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
+pass "AppOps snapshot distinguishes explicit mode from platform default"
+
+# A failed restore must be surfaced as a non-zero result.
+APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
+FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"
+if do_restore "$SNAP_DIR" >/dev/null; then
+  fail "restore failure was reported as success"
+fi
+FAIL_COMMAND=""
+pass "restore propagates AppOps restoration failures"
 
 FIXTURE="$TMP_DIR/assessment-full"
 mkdir -p "$FIXTURE"
