@@ -276,7 +276,7 @@ jobs:
             "GPU (devfreq-13000000.mali): state 47",
             "Highest Thermal HAL static hot threshold: CPU 117.0 C"
           )) {
-            if ($sourceReport -notlike "*$expected*") {
+            if (-not $sourceReport.Contains($expected)) {
               throw "Sectioned Thermal HAL fixture missing '$expected': $sourceReport"
             }
           }
