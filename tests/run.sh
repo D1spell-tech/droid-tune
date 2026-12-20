@@ -76,11 +76,16 @@ mkdir -p "$SNAP_DIR"
 : > "$SNAP_DIR/appops_before.txt"
 : > "$SNAP_DIR/settings_before.txt"
 : > "$SNAP_DIR/state.tsv"
+
 COMMAND_LOG="$TMP_DIR/commands.log"
 APPOPS_STATE="$TMP_DIR/appops.state"
 SETTINGS_STATE="$TMP_DIR/settings.state"
+PM_INSTALLED_FILE="$TMP_DIR/pm-installed.state"
+PM_DISABLED_FILE="$TMP_DIR/pm-disabled.state"
 printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
 printf '1.0\n' > "$SETTINGS_STATE"
+: > "$PM_INSTALLED_FILE"
+: > "$PM_DISABLED_FILE"
 FAIL_COMMAND=""
 IGNORE_SETTINGS_WRITE=0
 
@@ -90,18 +95,22 @@ sh_exec() {
     printf 'Error: simulated command failure\n'
     return 1
   fi
+
   case "$1" in
     "appops get 'com.example.test' 'RUN_IN_BACKGROUND'"|\
     "appops get 'com.example.default' 'RUN_IN_BACKGROUND'")
       cat "$APPOPS_STATE"
       ;;
-    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'ignore'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'ignore'")
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'ignore'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'ignore'")
       printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
       ;;
-    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'allow'")
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'allow'")
       printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
       ;;
-    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'default'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'")
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'default'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'")
       printf 'No operations.\nDefault mode: allow\n' > "$APPOPS_STATE"
       ;;
     "settings get global window_animation_scale")
@@ -115,6 +124,26 @@ sh_exec() {
       ;;
     "settings put global 'window_animation_scale' ''"|"settings delete global 'window_animation_scale'")
       printf 'null\n' > "$SETTINGS_STATE"
+      ;;
+    "pm list packages --user 0")
+      cat "$PM_INSTALLED_FILE"
+      ;;
+    "pm list packages -d --user 0")
+      cat "$PM_DISABLED_FILE"
+      ;;
+    "pm install-existing --user 0 'com.example.removed'")
+      printf 'package:com.example.removed\n' >> "$PM_INSTALLED_FILE"
+      printf 'Success\n'
+      ;;
+    "pm enable --user 0 'com.example.removed'")
+      grep -vxF 'package:com.example.removed' "$PM_DISABLED_FILE" > "$TMP_DIR/disabled.next" || true
+      mv "$TMP_DIR/disabled.next" "$PM_DISABLED_FILE"
+      printf 'Default state changed\n'
+      ;;
+    "pm enable --user 0 'com.example.disabled'")
+      grep -vxF 'package:com.example.disabled' "$PM_DISABLED_FILE" > "$TMP_DIR/disabled.next" || true
+      mv "$TMP_DIR/disabled.next" "$PM_DISABLED_FILE"
+      printf 'Default state changed\n'
       ;;
   esac
   return 0
@@ -199,10 +228,10 @@ appops_save com.example.default RUN_IN_BACKGROUND || fail "could not save defaul
 appops_apply com.example.default RUN_IN_BACKGROUND ignore || fail "could not apply AppOps after default snapshot"
 appops_restore_one com.example.default RUN_IN_BACKGROUND __DEFAULT__ || fail "could not restore default AppOps mode"
 APPOPS_RESTORED="$(cat "$APPOPS_STATE")"
-[[ "$APPOPS_RESTORED" == *"No operations."* && "$APPOPS_RESTORED" == *"Default mode: allow"* ]] || fail "AppOps default mode was not restored"
+[[ "$APPOPS_RESTORED" == *"No operations."* && "$APPOPS_RESTORED" == *"Default mode: allow"* ]] ||
+  fail "AppOps default mode was not restored"
 pass "AppOps snapshot distinguishes explicit mode from platform default"
 
-# A failed restore must be surfaced as a non-zero result.
 printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
 FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
 if do_restore "$SNAP_DIR" >/dev/null; then
@@ -211,164 +240,18 @@ fi
 FAIL_COMMAND=""
 pass "restore propagates AppOps restoration failures"
 
-FIXTURE="$TMP_DIR/assessment-full"
-mkdir -p "$FIXTURE"
-cat > "$FIXTURE/battery.txt" <<'EOF'
-level: 100
-temperature: 320
-health: 2
-status: 5
-EOF
-cat > "$FIXTURE/battery_sysfs.txt" <<'EOF'
-cycle_count=120
-charge_full=5000000
-charge_full_design=5000000
-EOF
-cat > "$FIXTURE/thermalservice.txt" <<'EOF'
-Current thermal status: 0
-EOF
-printf 'thermal_zone0|cpu-therm|40000\nthermal_zone1|battery|32000\n' > "$FIXTURE/thermal_zones.txt"
-printf 'MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n' > "$FIXTURE/meminfo.txt"
-printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$FIXTURE/pressure_memory.txt"
-printf '0.20 0.30 0.25 1/100 2000\ncores=8\n' > "$FIXTURE/cpu_summary.txt"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE/storage.txt"
-write_system_assessment "$FIXTURE" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE/assessment.txt" || fail "healthy fixture assessment score mismatch"
-grep -Fq 'Data coverage: 100/100 weighted points' "$FIXTURE/assessment.txt" || fail "full assessment coverage mismatch"
-grep -Fq 'Observations: 1' "$FIXTURE/history_summary.txt" || fail "first history snapshot was not recorded"
-pass "system assessment scores a complete healthy fixture and records history"
-
-FIXTURE_MISSING="$TMP_DIR/assessment-partial"
-mkdir -p "$FIXTURE_MISSING"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE_MISSING/storage.txt"
-write_system_assessment "$FIXTURE_MISSING" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE_MISSING/assessment.txt" || fail "single available metric should not be fabricated as a failure"
-grep -Fq 'Data coverage: 20/100 weighted points' "$FIXTURE_MISSING/assessment.txt" || fail "missing metrics were incorrectly included in score coverage"
-grep -Fq 'Confidence: LOW' "$FIXTURE_MISSING/assessment.txt" || fail "partial score confidence should be low"
-grep -Fq 'Observations: 1' "$FIXTURE_MISSING/history_summary.txt" || fail "partial history snapshot was not recorded"
-pass "assessment excludes missing metrics and reports low confidence"
-
-bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
-pass "CLI help smoke test"
-
-printf '\nAll offline tests passed.\n'
-No operations.\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
-pass "AppOps snapshot distinguishes explicit mode from platform default"
-
-# A failed restore must be surfaced as a non-zero result.
-printf 'RUN_IN_BACKGROUND: ignore\\n' > "$APPOPS_STATE"
-FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
-if do_restore "$SNAP_DIR" >/dev/null; then
-  fail "restore failure was reported as success"
-fi
-FAIL_COMMAND=""
-pass "restore propagates AppOps restoration failures"
-
-FIXTURE="$TMP_DIR/assessment-full"
-mkdir -p "$FIXTURE"
-cat > "$FIXTURE/battery.txt" <<'EOF'
-level: 100
-temperature: 320
-health: 2
-status: 5
-EOF
-cat > "$FIXTURE/battery_sysfs.txt" <<'EOF'
-cycle_count=120
-charge_full=5000000
-charge_full_design=5000000
-EOF
-cat > "$FIXTURE/thermalservice.txt" <<'EOF'
-Current thermal status: 0
-EOF
-printf 'thermal_zone0|cpu-therm|40000\nthermal_zone1|battery|32000\n' > "$FIXTURE/thermal_zones.txt"
-printf 'MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n' > "$FIXTURE/meminfo.txt"
-printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$FIXTURE/pressure_memory.txt"
-printf '0.20 0.30 0.25 1/100 2000\ncores=8\n' > "$FIXTURE/cpu_summary.txt"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE/storage.txt"
-write_system_assessment "$FIXTURE" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE/assessment.txt" || fail "healthy fixture assessment score mismatch"
-grep -Fq 'Data coverage: 100/100 weighted points' "$FIXTURE/assessment.txt" || fail "full assessment coverage mismatch"
-grep -Fq 'Observations: 1' "$FIXTURE/history_summary.txt" || fail "first history snapshot was not recorded"
-pass "system assessment scores a complete healthy fixture and records history"
-
-FIXTURE_MISSING="$TMP_DIR/assessment-partial"
-mkdir -p "$FIXTURE_MISSING"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE_MISSING/storage.txt"
-write_system_assessment "$FIXTURE_MISSING" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE_MISSING/assessment.txt" || fail "single available metric should not be fabricated as a failure"
-grep -Fq 'Data coverage: 20/100 weighted points' "$FIXTURE_MISSING/assessment.txt" || fail "missing metrics were incorrectly included in score coverage"
-grep -Fq 'Confidence: LOW' "$FIXTURE_MISSING/assessment.txt" || fail "partial score confidence should be low"
-grep -Fq 'Observations: 1' "$FIXTURE_MISSING/history_summary.txt" || fail "partial history snapshot was not recorded"
-pass "assessment excludes missing metrics and reports low confidence"
-
-bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
-pass "CLI help smoke test"
-
-printf '\nAll offline tests passed.\n'
-No operations.\\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
-pass "AppOps snapshot distinguishes explicit mode from platform default"
-
-# A failed restore must be surfaced as a non-zero result.
-printf 'RUN_IN_BACKGROUND: ignore\\n' > "$APPOPS_STATE"
-FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
-if do_restore "$SNAP_DIR" >/dev/null; then
-  fail "restore failure was reported as success"
-fi
-FAIL_COMMAND=""
-pass "restore propagates AppOps restoration failures"
-
-FIXTURE="$TMP_DIR/assessment-full"
-mkdir -p "$FIXTURE"
-cat > "$FIXTURE/battery.txt" <<'EOF'
-level: 100
-temperature: 320
-health: 2
-status: 5
-EOF
-cat > "$FIXTURE/battery_sysfs.txt" <<'EOF'
-cycle_count=120
-charge_full=5000000
-charge_full_design=5000000
-EOF
-cat > "$FIXTURE/thermalservice.txt" <<'EOF'
-Current thermal status: 0
-EOF
-printf 'thermal_zone0|cpu-therm|40000\nthermal_zone1|battery|32000\n' > "$FIXTURE/thermal_zones.txt"
-printf 'MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n' > "$FIXTURE/meminfo.txt"
-printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$FIXTURE/pressure_memory.txt"
-printf '0.20 0.30 0.25 1/100 2000\ncores=8\n' > "$FIXTURE/cpu_summary.txt"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE/storage.txt"
-write_system_assessment "$FIXTURE" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE/assessment.txt" || fail "healthy fixture assessment score mismatch"
-grep -Fq 'Data coverage: 100/100 weighted points' "$FIXTURE/assessment.txt" || fail "full assessment coverage mismatch"
-grep -Fq 'Observations: 1' "$FIXTURE/history_summary.txt" || fail "first history snapshot was not recorded"
-pass "system assessment scores a complete healthy fixture and records history"
-
-FIXTURE_MISSING="$TMP_DIR/assessment-partial"
-mkdir -p "$FIXTURE_MISSING"
-printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-0 1000000 500000 500000 50%% /data\n' > "$FIXTURE_MISSING/storage.txt"
-write_system_assessment "$FIXTURE_MISSING" >/dev/null
-grep -Fq 'Overall condition score: 100/100' "$FIXTURE_MISSING/assessment.txt" || fail "single available metric should not be fabricated as a failure"
-grep -Fq 'Data coverage: 20/100 weighted points' "$FIXTURE_MISSING/assessment.txt" || fail "missing metrics were incorrectly included in score coverage"
-grep -Fq 'Confidence: LOW' "$FIXTURE_MISSING/assessment.txt" || fail "partial score confidence should be low"
-grep -Fq 'Observations: 1' "$FIXTURE_MISSING/history_summary.txt" || fail "partial history snapshot was not recorded"
-pass "assessment excludes missing metrics and reports low confidence"
-
-bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
-pass "CLI help smoke test"
-
-printf '\nAll offline tests passed.\n'
-No operations.\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
-pass "AppOps snapshot distinguishes explicit mode from platform default"
-
-# A failed restore must be surfaced as a non-zero result.
-printf 'RUN_IN_BACKGROUND: ignore\\n' > "$APPOPS_STATE"
-FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
-if do_restore "$SNAP_DIR" >/dev/null; then
-  fail "restore failure was reported as success"
-fi
-FAIL_COMMAND=""
-pass "restore propagates AppOps restoration failures"
+SNAP_DIR="$TMP_DIR/package-snapshot"
+mkdir -p "$SNAP_DIR"
+: > "$SNAP_DIR/appops_before.txt"
+: > "$SNAP_DIR/settings_before.txt"
+printf 'uninstalled|com.example.removed\ndisabled|com.example.disabled\n' > "$SNAP_DIR/state.tsv"
+printf 'package:com.example.disabled\n' > "$PM_INSTALLED_FILE"
+printf 'package:com.example.disabled\n' > "$PM_DISABLED_FILE"
+do_restore "$SNAP_DIR" >/dev/null || fail "package restore returned an error"
+grep -qxF 'package:com.example.removed' "$PM_INSTALLED_FILE" || fail "uninstalled package was not reinstalled"
+grep -qxF 'package:com.example.disabled' "$PM_INSTALLED_FILE" || fail "disabled package disappeared during restore"
+[[ ! -s "$PM_DISABLED_FILE" ]] || fail "a restored package is still disabled"
+pass "restore verifies that packages are installed and enabled"
 
 FIXTURE="$TMP_DIR/assessment-full"
 mkdir -p "$FIXTURE"
