@@ -77,7 +77,7 @@ sh_exec_raw() {
 sh_exec() {
   local raw rc o
   raw="$(sh_exec_raw "$1")"
-  raw="${raw//\$'\r'/}"
+  raw="${raw//$'\r'/}"
   rc="$(printf '%s' "$raw" | sed -n 's/.*__X14T_RC__\([0-9]*\)$/\1/p')"
   o="$(printf '%s' "$raw" | sed 's/__X14T_RC__[0-9]*$//')"
   if [[ -z "$rc" ]]; then
