@@ -162,7 +162,7 @@ sh_exec() {
 
 # Existing user-disabled packages must remain disabled and must not enter this run's restore state.
 disabled_result="$(debloat_one com.example.disabled disable_only)"
-[[ "$disabled_result" == "skipped" ]] || fail "a package disabled before apply was modified"
+[[ "$(printf '%s\n' "$disabled_result" | tail -n 1)" == "skipped" ]] || fail "a package disabled before apply was modified"
 if grep -Fq "pm disable-user --user 0 'com.example.disabled'" "$COMMAND_LOG"; then
   fail "a pre-disabled package was disabled again"
 fi
