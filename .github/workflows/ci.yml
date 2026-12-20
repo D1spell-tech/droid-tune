@@ -61,78 +61,83 @@ jobs:
           New-Item -ItemType Directory -Force -Path $mockDir | Out-Null
           $mockAdb = @'
           @echo off
+          setlocal EnableDelayedExpansion
           if /i "%~1"=="get-state" goto state
           if /i not "%~1"=="exec-out" exit /b 0
-          if /i "%~2"=="getprop ro.product.model" goto model
-          if /i "%~2"=="getprop ro.product.brand" goto brand
-          if /i "%~2"=="getprop ro.product.device" goto device
-          if /i "%~2"=="getprop ro.product.marketname" goto market
-          if /i "%~2"=="getprop ro.build.version.release" goto android
-          if /i "%~2"=="getprop ro.mi.os.version.name" goto hyper
-          if /i "%~2"=="getprop ro.build.type" goto buildtype
-          if /i "%~2"=="getprop ro.build.tags" goto tags
-          if /i "%~2"=="getprop ro.boot.verifiedbootstate" goto verified
-          if /i "%~2"=="getprop ro.boot.vbmeta.device_state" goto vbmeta
-          if /i "%~2"=="getprop ro.build.fingerprint" goto fingerprint
-          if /i "%~2"=="getprop ro.build.version.security_patch" goto patch
-          if /i "%~2"=="getprop ro.product.cpu.abi" goto abi
-          if /i "%~2"=="id" goto identity
-          if /i "%~2"=="cat /proc/meminfo | grep MemTotal" goto memtotal
-          if /i "%~2"=="df -h /data | tail -n 1" goto disk
+          set "COMMAND=%~2"
+          if /i "!COMMAND!"=="getprop ro.product.model; echo __DROID_TUNE_RC__$?" goto model
+          if /i "!COMMAND!"=="getprop ro.product.brand; echo __DROID_TUNE_RC__$?" goto brand
+          if /i "!COMMAND!"=="getprop ro.product.device; echo __DROID_TUNE_RC__$?" goto device
+          if /i "!COMMAND!"=="getprop ro.product.marketname; echo __DROID_TUNE_RC__$?" goto market
+          if /i "!COMMAND!"=="getprop ro.build.version.release; echo __DROID_TUNE_RC__$?" goto android
+          if /i "!COMMAND!"=="getprop ro.mi.os.version.name; echo __DROID_TUNE_RC__$?" goto hyper
+          if /i "!COMMAND!"=="getprop ro.build.type; echo __DROID_TUNE_RC__$?" goto buildtype
+          if /i "!COMMAND!"=="getprop ro.build.tags; echo __DROID_TUNE_RC__$?" goto tags
+          if /i "!COMMAND!"=="getprop ro.boot.verifiedbootstate; echo __DROID_TUNE_RC__$?" goto verified
+          if /i "!COMMAND!"=="getprop ro.boot.vbmeta.device_state; echo __DROID_TUNE_RC__$?" goto vbmeta
+          if /i "!COMMAND!"=="getprop ro.build.fingerprint; echo __DROID_TUNE_RC__$?" goto fingerprint
+          if /i "!COMMAND!"=="getprop ro.build.version.security_patch; echo __DROID_TUNE_RC__$?" goto patch
+          if /i "!COMMAND!"=="getprop ro.product.cpu.abi; echo __DROID_TUNE_RC__$?" goto abi
+          if /i "!COMMAND!"=="id; echo __DROID_TUNE_RC__$?" goto identity
+          if /i "!COMMAND!"=="cat /proc/meminfo | grep MemTotal; echo __DROID_TUNE_RC__$?" goto memtotal
+          if /i "!COMMAND!"=="df -h /data | tail -n 1; echo __DROID_TUNE_RC__$?" goto disk
+          echo(!COMMAND! | findstr /c:"; echo __DROID_TUNE_RC__$?" >nul
+          if not errorlevel 1 echo __DROID_TUNE_RC__0
           exit /b 0
           :state
           echo device
           exit /b 0
           :model
           echo 2406APNFAG
-          exit /b 0
+          goto success
           :brand
           echo Xiaomi
-          exit /b 0
+          goto success
           :device
           echo degas
-          exit /b 0
+          goto success
           :market
           echo Xiaomi 14T
-          exit /b 0
+          goto success
           :android
           echo 16
-          exit /b 0
+          goto success
           :hyper
           echo OS3.0
-          exit /b 0
+          goto success
           :buildtype
           echo user
-          exit /b 0
+          goto success
           :tags
           echo release-keys
-          exit /b 0
+          goto success
           :verified
           echo green
-          exit /b 0
+          goto success
           :vbmeta
           echo locked
-          exit /b 0
+          goto success
           :fingerprint
           echo Xiaomi/degas_global/degas:16/BUILD/BUILD:user/release-keys
-          exit /b 0
+          goto success
           :patch
           echo 2026-10-01
-          exit /b 0
+          goto success
           :abi
           echo arm64-v8a
-          exit /b 0
+          goto success
           :identity
           echo uid=2000(shell) gid=2000(shell) groups=2000(adb)
-          exit /b 0
+          goto success
           :memtotal
           echo MemTotal: 10485760 kB
-          exit /b 0
+          goto success
           :disk
           echo /dev/block/dm-60 235G 93G 141G 40%% /data/user/0
+          :success
+          echo __DROID_TUNE_RC__0
           exit /b 0
-          '@
-          [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
+          '@          [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
           $env:PATH = "$mockDir;$env:PATH"
           $smokeScript = "windows\optimize-smoke.cmd"
           $cmdText = [System.IO.File]::ReadAllText("windows\optimize.cmd")
