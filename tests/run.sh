@@ -93,13 +93,13 @@ sh_exec() {
     "appops get 'com.example.default' 'RUN_IN_BACKGROUND'")
       printf '%s\n' "$APPOPS_RESPONSE"
       ;;
-    appops\ set\ *\ RUN_IN_BACKGROUND\ ignore)
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'ignore'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'ignore'")
       APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
       ;;
-    appops\ set\ *\ RUN_IN_BACKGROUND\ allow)
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'allow'")
       APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
       ;;
-    appops\ set\ *\ RUN_IN_BACKGROUND\ default)
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'default'"|"appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'")
       APPOPS_RESPONSE=$'No operations.\nDefault mode: allow'
       ;;
     "settings get global window_animation_scale")
@@ -201,7 +201,7 @@ pass "AppOps snapshot distinguishes explicit mode from platform default"
 
 # A failed restore must be surfaced as a non-zero result.
 APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
-FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"
+FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
 if do_restore "$SNAP_DIR" >/dev/null; then
   fail "restore failure was reported as success"
 fi
