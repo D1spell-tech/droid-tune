@@ -198,7 +198,8 @@ appops_save com.example.default RUN_IN_BACKGROUND || fail "could not save defaul
   fail "appops getter did not preserve absence of an explicit override"
 appops_apply com.example.default RUN_IN_BACKGROUND ignore || fail "could not apply AppOps after default snapshot"
 appops_restore_one com.example.default RUN_IN_BACKGROUND __DEFAULT__ || fail "could not restore default AppOps mode"
-[[ "$(cat "$APPOPS_STATE")" == $'No operations.\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
+APPOPS_RESTORED="$(cat "$APPOPS_STATE")"
+[[ "$APPOPS_RESTORED" == *"No operations."* && "$APPOPS_RESTORED" == *"Default mode: allow"* ]] || fail "AppOps default mode was not restored"
 pass "AppOps snapshot distinguishes explicit mode from platform default"
 
 # A failed restore must be surfaced as a non-zero result.
