@@ -32,6 +32,17 @@ if safe_token 'bad;token' 2>/dev/null; then
 fi
 pass "token validation"
 
+sh_exec_raw() {
+  printf 'simulated remote output\n'
+  return 0
+}
+if sh_exec 'false' >/dev/null; then
+  fail 'missing remote exit-code marker was reported as success'
+fi
+source "$ROOT/lib/common.sh"
+pass 'missing remote exit-code marker fails closed'
+
+
 registry_count=0
 while IFS= read -r entry; do
   IFS='|' read -r package action description <<< "$entry"
