@@ -626,22 +626,17 @@ if exist "%D%\state.tsv" (
         echo [WARN] pm enable %%b: !OUT!
         set /a RESTORE_ERRORS+=1
       )
+      call :VERIFY_PACKAGE_ENABLED "%%b"
+      if errorlevel 1 set /a RESTORE_ERRORS+=1
     )
     if /i "%%a"=="disabled" (
       call :SH "pm enable --user 0 %%b"
       if errorlevel 1 (
         echo [WARN] pm enable %%b: !OUT!
         set /a RESTORE_ERRORS+=1
-      ) else (
-        call :SH "pm list packages -d --user 0"
-        if errorlevel 1 (
-          echo [WARN] Не удалось проверить откат пакета %%b
-          set /a RESTORE_ERRORS+=1
-        ) else if not "!OUT:package:%%b=!"=="!OUT!" (
-          echo [WARN] Пакет %%b остался отключённым после pm enable
-          set /a RESTORE_ERRORS+=1
-        )
       )
+      call :VERIFY_PACKAGE_ENABLED "%%b"
+      if errorlevel 1 set /a RESTORE_ERRORS+=1
     )
   )
 )
@@ -704,4 +699,27 @@ if not "!RESTORE_ERRORS!"=="0" (
   exit /b 1
 )
 echo [OK] Откат завершён; AppOps и settings проверены чтением.
+exit /b 0
+
+:VERIFY_PACKAGE_ENABLED
+REM %~1 = package. Confirm Package Manager lists it as installed and enabled.
+call :SH "pm list packages --user 0"
+if errorlevel 1 (
+  echo [WARN] Не удалось проверить наличие пакета %~1: !OUT!
+  exit /b 1
+)
+if "!OUT:package:%~1=!"=="!OUT!" (
+  echo [WARN] Пакет %~1 отсутствует после отката.
+  exit /b 1
+)
+call :SH "pm list packages -d --user 0"
+if errorlevel 1 (
+  echo [WARN] Не удалось проверить enabled-состояние %~1: !OUT!
+  exit /b 1
+)
+if not "!OUT:package:%~1=!"=="!OUT!" (
+  echo [WARN] Пакет %~1 всё ещё отключён после отката.
+  exit /b 1
+)
+echo [OK] Пакет %~1 установлен и включён.
 exit /b 0
