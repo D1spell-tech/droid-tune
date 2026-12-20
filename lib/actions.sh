@@ -72,6 +72,19 @@ debloat_one() { # → uninstalled|disabled|appops_only|partial|failed|skipped
   local pkg="$1" act="$2" out probe_rc appops_failed=0 appops_done=0
   safe_token "$pkg" || { warn "Имя пакета отклонено: $pkg"; echo skipped; return; }
 
+  # Do not destroy a pre-existing user choice by later enabling the package on restore.
+  package_disabled_probe "$pkg"
+  probe_rc=$?
+  if [[ "$probe_rc" -eq 0 ]]; then
+    info "$pkg уже отключён до запуска; состояние сохраняется без изменений"
+    echo skipped
+    return
+  elif [[ "$probe_rc" -ne 1 ]]; then
+    warn "Не удалось прочитать состояние $pkg; пакет не изменяется"
+    echo failed
+    return
+  fi
+
   if [[ "$act" == "disable_only" ]]; then
     if disable_user_package "$pkg"; then echo disabled; else echo failed; fi
     return
