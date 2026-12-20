@@ -175,9 +175,13 @@ apply_tweaks() {
   safe_token "$dns" || { warn "DNS '$dns' отклонён, пропуск Private DNS"; dns=""; }
 
   if [[ -n "$dns" ]]; then
-    # Сначала записываем hostname, затем включаем режим hostname.
-    settings_apply global private_dns_specifier "$dns" || errors=$((errors + 1))
-    settings_apply global private_dns_mode hostname || errors=$((errors + 1))
+    # Не включаем hostname mode, если запись адреса DNS не подтверждена.
+    if settings_apply global private_dns_specifier "$dns"; then
+      settings_apply global private_dns_mode hostname || errors=$((errors + 1))
+    else
+      errors=$((errors + 1))
+      warn "Private DNS mode не переключён: hostname сервера не удалось подтвердить."
+    fi
   else
     info "Private DNS не меняется (передайте --dns=HOST для настройки)."
   fi
