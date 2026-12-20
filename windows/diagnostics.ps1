@@ -247,7 +247,8 @@ $HistoryPath = Join-Path $ReportDirectory 'history.csv'
 $HistoryHeader = 'timestamp,score,coverage,battery_temp_c,battery_capacity_pct,battery_cycles,thermal_status,max_current_temp_c,max_current_sensor,trip_threshold_max_c,mem_available_pct,psi_full_avg10,load_per_core,data_used_pct,bloat_count'
 $LegacyArchive = $null
 if (Test-Path -LiteralPath $HistoryPath) {
-    $ExistingHeader = [System.IO.File]::ReadLines($HistoryPath) | Select-Object -First 1
+    $ExistingHistoryLines = [System.IO.File]::ReadAllLines($HistoryPath, [System.Text.Encoding]::UTF8)
+    $ExistingHeader = if ($ExistingHistoryLines.Count -gt 0) { $ExistingHistoryLines[0] } else { '' }
     if ($ExistingHeader -ne $HistoryHeader) {
         $LegacyArchive = Join-Path $ReportDirectory 'history_legacy.csv'
         if (Test-Path -LiteralPath $LegacyArchive) {

@@ -197,6 +197,12 @@ jobs:
           }
           if ($fixtureReport -match 'вЂ|â€|Ð') { throw "Assessment contains likely mojibake: $fixtureReport" }
 
+          # Running diagnostics again in the same folder must append history without leaving it locked.
+          $repeatOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $fixture 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Repeated assessment run failed: $repeatOutput" }
+          $historyRows = @(Import-Csv -LiteralPath (Join-Path $fixture "history.csv"))
+          if ($historyRows.Count -lt 2) { throw "Repeated assessment did not append a second history row." }
+
           # Verify the thermalservice fallback used when thermal sysfs is unreadable.
           $fallbackFixture = Join-Path $env:TEMP "droid-tune-thermal-fallback"
           New-Item -ItemType Directory -Force -Path $fallbackFixture | Out-Null
