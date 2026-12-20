@@ -2,6 +2,7 @@ snapshots/*
 !snapshots/.gitkeep
 diagnostics/*
 !diagnostics/.gitkeep
+platform-tools/
 *.log
 rish
 _github_output.md

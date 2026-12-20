@@ -32,13 +32,24 @@ if safe_token 'bad;token' 2>/dev/null; then
 fi
 pass "token validation"
 
+sh_exec_raw() {
+  printf 'simulated remote output\n'
+  return 0
+}
+if sh_exec 'false' >/dev/null; then
+  fail 'missing remote exit-code marker was reported as success'
+fi
+source "$ROOT/lib/common.sh"
+pass 'missing remote exit-code marker fails closed'
+
+
 registry_count=0
 while IFS= read -r entry; do
   IFS='|' read -r package action description <<< "$entry"
   [[ "$package" =~ ^[A-Za-z0-9._]+$ ]] || fail "invalid package identifier: $package"
   [[ "$action" == "safe_to_remove" || "$action" == "disable_only" || "$action" == "critical" ]] || fail "invalid action: $action"
   [[ -n "$description" ]] || fail "empty description for $package"
-  ((registry_count++))
+  registry_count=$((registry_count + 1))
 done < <(load_registry "$ROOT/registry/packages.tsv")
 (( registry_count > 0 )) || fail "package registry is empty"
 pass "TSV registry structure"
@@ -59,6 +70,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$TMP_DIR/snapshots" "$TMP_DIR/diagnostics"
+
 MODE="unit-test"
 device_prop() {
   printf 'test-device\n'
@@ -75,47 +87,195 @@ mkdir -p "$SNAP_DIR"
 : > "$SNAP_DIR/appops_before.txt"
 : > "$SNAP_DIR/settings_before.txt"
 : > "$SNAP_DIR/state.tsv"
+
 COMMAND_LOG="$TMP_DIR/commands.log"
-APPOPS_RESPONSE='RUN_IN_BACKGROUND: allow'
-SETTINGS_RESPONSE='1.0'
+APPOPS_STATE="$TMP_DIR/appops.state"
+SETTINGS_STATE="$TMP_DIR/settings.state"
+PM_INSTALLED_FILE="$TMP_DIR/pm-installed.state"
+PM_DISABLED_FILE="$TMP_DIR/pm-disabled.state"
+printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
+printf '1.0\n' > "$SETTINGS_STATE"
+: > "$PM_INSTALLED_FILE"
+printf 'package:com.example.disabled\n' > "$PM_DISABLED_FILE"
+FAIL_COMMAND=""
+IGNORE_SETTINGS_WRITE=0
 
 sh_exec() {
   printf '%s\n' "$1" >> "$COMMAND_LOG"
+  if [[ -n "$FAIL_COMMAND" && "$1" == "$FAIL_COMMAND" ]]; then
+    printf 'Error: simulated command failure\n'
+    return 1
+  fi
+
   case "$1" in
-    "appops get 'com.example.test' 'RUN_IN_BACKGROUND'")
-      printf '%s\n' "$APPOPS_RESPONSE"
+    "appops get 'com.example.test' 'RUN_IN_BACKGROUND'"|\
+    "appops get 'com.example.default' 'RUN_IN_BACKGROUND'")
+      cat "$APPOPS_STATE"
+      ;;
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'ignore'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'ignore'")
+      printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
+      ;;
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'allow'")
+      printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
+      ;;
+    "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'default'"|\
+    "appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'")
+      printf 'No operations.\nDefault mode: allow\n' > "$APPOPS_STATE"
       ;;
     "settings get global window_animation_scale")
-      printf '%s\n' "$SETTINGS_RESPONSE"
+      cat "$SETTINGS_STATE"
+      ;;
+    "settings put global 'window_animation_scale' '0'")
+      [[ "$IGNORE_SETTINGS_WRITE" -eq 1 ]] || printf '0\n' > "$SETTINGS_STATE"
+      ;;
+    "settings put global 'window_animation_scale' '1.0'")
+      printf '1.0\n' > "$SETTINGS_STATE"
+      ;;
+    "settings put global 'window_animation_scale' ''"|"settings delete global 'window_animation_scale'")
+      printf 'null\n' > "$SETTINGS_STATE"
+      ;;
+    "pm list packages --user 0")
+      cat "$PM_INSTALLED_FILE"
+      ;;
+    "pm list packages -d --user 0")
+      cat "$PM_DISABLED_FILE"
+      ;;
+    "pm install-existing --user 0 'com.example.removed'")
+      printf 'package:com.example.removed\n' >> "$PM_INSTALLED_FILE"
+      printf 'Success\n'
+      ;;
+    "pm enable --user 0 'com.example.removed'")
+      grep -vxF 'package:com.example.removed' "$PM_DISABLED_FILE" > "$TMP_DIR/disabled.next" || true
+      mv "$TMP_DIR/disabled.next" "$PM_DISABLED_FILE"
+      printf 'Default state changed\n'
+      ;;
+    "pm enable --user 0 'com.example.disabled'")
+      grep -vxF 'package:com.example.disabled' "$PM_DISABLED_FILE" > "$TMP_DIR/disabled.next" || true
+      mv "$TMP_DIR/disabled.next" "$PM_DISABLED_FILE"
+      printf 'Default state changed\n'
       ;;
   esac
   return 0
 }
 
+# Existing user-disabled packages must remain disabled and must not enter this run's restore state.
+disabled_result="$(debloat_one com.example.disabled disable_only)"
+[[ "$(printf '%s\n' "$disabled_result" | tail -n 1)" == "skipped" ]] || fail "a package disabled before apply was modified"
+if grep -Fq "pm disable-user --user 0 'com.example.disabled'" "$COMMAND_LOG"; then
+  fail "a pre-disabled package was disabled again"
+fi
+if grep -Fq "disabled|com.example.disabled" "$SNAP_DIR/state.tsv"; then
+  fail "a pre-disabled package was recorded for enabling on restore"
+fi
+pass "pre-existing disabled package state is preserved"
+
+: > "$PM_DISABLED_FILE"
+
 appops_save com.example.test RUN_IN_BACKGROUND
-APPOPS_RESPONSE='RUN_IN_BACKGROUND: ignore'
+printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
 appops_save com.example.test RUN_IN_BACKGROUND
 saved_count="$(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
 [[ "$saved_count" == "1" ]] || fail "AppOps original state was recorded more than once"
 [[ "$(cat "$SNAP_DIR/appops_before.txt")" == 'com.example.test|RUN_IN_BACKGROUND|allow' ]] || fail "AppOps snapshot did not preserve the first value"
 pass "snapshot keeps the first AppOps value"
 
+printf '1.0\n' > "$SETTINGS_STATE"
 settings_save global window_animation_scale
-SETTINGS_RESPONSE='0.5'
+printf '0.5\n' > "$SETTINGS_STATE"
 settings_save global window_animation_scale
 saved_count="$(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
 [[ "$saved_count" == "1" ]] || fail "settings original state was recorded more than once"
 [[ "$(cat "$SNAP_DIR/settings_before.txt")" == 'global|window_animation_scale|1.0' ]] || fail "settings snapshot did not preserve the first value"
 pass "snapshot keeps the first settings value"
 
+printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
+appops_apply com.example.test RUN_IN_BACKGROUND ignore || fail "successful AppOps change was not verified"
+[[ "$(cat "$APPOPS_STATE")" == 'RUN_IN_BACKGROUND: ignore' ]] || fail "AppOps mock did not reflect the applied mode"
+grep -Fq 'appops|com.example.test|RUN_IN_BACKGROUND' "$SNAP_DIR/state.tsv" || fail "verified AppOps operation was not recorded"
+pass "AppOps apply checks readback before recording success"
+
+printf '1.0\n' > "$SETTINGS_STATE"
+settings_apply global window_animation_scale 0 || fail "successful settings change was not verified"
+[[ "$(cat "$SETTINGS_STATE")" == '0' ]] || fail "settings mock did not reflect the applied value"
+grep -Fq 'setting|global|window_animation_scale' "$SNAP_DIR/state.tsv" || fail "verified setting was not recorded"
+pass "settings apply checks readback before recording success"
+
+state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'deny'"
+if appops_apply com.example.test RUN_IN_BACKGROUND deny; then
+  fail "AppOps setter failure was reported as success"
+fi
+FAIL_COMMAND=""
+new_state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+[[ "$new_state_count" == "$state_count" ]] || fail "failed AppOps write was recorded as applied"
+
+FAIL_COMMAND="settings put global 'window_animation_scale' '5'"
+if settings_apply global window_animation_scale 5; then
+  fail "settings setter failure was reported as success"
+fi
+FAIL_COMMAND=""
+new_state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
+[[ "$new_state_count" == "$state_count" ]] || fail "failed settings write was recorded as applied"
+pass "failed writes are not recorded as applied"
+
+IGNORE_SETTINGS_WRITE=1
+if settings_apply global window_animation_scale 7; then
+  fail "settings readback mismatch was reported as success"
+fi
+IGNORE_SETTINGS_WRITE=0
+pass "settings readback mismatch is detected"
+
 printf 'appops|com.example.test|RUN_IN_BACKGROUND\nsetting|global|window_animation_scale\n' > "$SNAP_DIR/state.tsv"
-do_restore "$SNAP_DIR" >/dev/null
+printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
+printf '0\n' > "$SETTINGS_STATE"
+do_restore "$SNAP_DIR" >/dev/null || fail "valid restore returned an error"
 grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'" "$COMMAND_LOG" || fail "restore did not use the recorded AppOps value"
 if grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' default" "$COMMAND_LOG"; then
-  fail "restore overwrote the recorded AppOps value with default"
+  fail "restore overwrote the recorded explicit AppOps value with default"
 fi
 grep -Fq "settings put global 'window_animation_scale' '1.0'" "$COMMAND_LOG" || fail "restore did not use the recorded settings value"
-pass "restore uses recorded AppOps and settings values"
+[[ "$(cat "$APPOPS_STATE")" == 'RUN_IN_BACKGROUND: allow' ]] || fail "AppOps restore readback did not match"
+[[ "$(cat "$SETTINGS_STATE")" == '1.0' ]] || fail "settings restore readback did not match"
+pass "restore replays and verifies recorded AppOps and settings values"
+
+SNAP_DIR="$TMP_DIR/default-snapshot"
+mkdir -p "$SNAP_DIR"
+: > "$SNAP_DIR/appops_before.txt"
+: > "$SNAP_DIR/settings_before.txt"
+: > "$SNAP_DIR/state.tsv"
+printf 'No operations.\nDefault mode: allow\n' > "$APPOPS_STATE"
+appops_save com.example.default RUN_IN_BACKGROUND || fail "could not save default AppOps state"
+[[ "$(cat "$SNAP_DIR/appops_before.txt")" == 'com.example.default|RUN_IN_BACKGROUND|__DEFAULT__' ]] ||
+  fail "appops getter did not preserve absence of an explicit override"
+appops_apply com.example.default RUN_IN_BACKGROUND ignore || fail "could not apply AppOps after default snapshot"
+appops_restore_one com.example.default RUN_IN_BACKGROUND __DEFAULT__ || fail "could not restore default AppOps mode"
+APPOPS_RESTORED="$(cat "$APPOPS_STATE")"
+[[ "$APPOPS_RESTORED" == *"No operations."* && "$APPOPS_RESTORED" == *"Default mode: allow"* ]] ||
+  fail "AppOps default mode was not restored"
+pass "AppOps snapshot distinguishes explicit mode from platform default"
+
+printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
+FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
+if do_restore "$SNAP_DIR" >/dev/null; then
+  fail "restore failure was reported as success"
+fi
+FAIL_COMMAND=""
+pass "restore propagates AppOps restoration failures"
+
+SNAP_DIR="$TMP_DIR/package-snapshot"
+mkdir -p "$SNAP_DIR"
+: > "$SNAP_DIR/appops_before.txt"
+: > "$SNAP_DIR/settings_before.txt"
+printf 'uninstalled|com.example.removed\ndisabled|com.example.disabled\n' > "$SNAP_DIR/state.tsv"
+printf 'package:com.example.disabled\n' > "$PM_INSTALLED_FILE"
+printf 'package:com.example.disabled\n' > "$PM_DISABLED_FILE"
+do_restore "$SNAP_DIR" >/dev/null || fail "package restore returned an error"
+grep -qxF 'package:com.example.removed' "$PM_INSTALLED_FILE" || fail "uninstalled package was not reinstalled"
+grep -qxF 'package:com.example.disabled' "$PM_INSTALLED_FILE" || fail "disabled package disappeared during restore"
+[[ ! -s "$PM_DISABLED_FILE" ]] || fail "a restored package is still disabled"
+pass "restore verifies that packages are installed and enabled"
 
 FIXTURE="$TMP_DIR/assessment-full"
 mkdir -p "$FIXTURE"

@@ -13,6 +13,8 @@ Droid Tune is an experimental Android diagnostics and tuning toolkit focused on 
 - Package actions (safe_to_remove, disable_only, critical) with an additional hard-coded critical-package guard.
 - Local snapshots of package state, original AppOps modes and selected settings before changes.
 - Restore from a chosen snapshot.
+- Read-back verification after package, AppOps and settings changes; unconfirmed operations are reported as failures.
+- Restore verifies the resulting package, AppOps and settings state and returns a non-zero exit code if restoration is incomplete.
 - Dry-run mode and optional Private DNS, dex compilation and overlay settings.
 
 Droid Tune does **not** flash firmware, unlock the bootloader, write partitions or use Fastboot.

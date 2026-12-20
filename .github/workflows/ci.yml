@@ -61,75 +61,99 @@ jobs:
           New-Item -ItemType Directory -Force -Path $mockDir | Out-Null
           $mockAdb = @'
           @echo off
+          setlocal EnableDelayedExpansion
           if /i "%~1"=="get-state" goto state
           if /i not "%~1"=="exec-out" exit /b 0
-          if /i "%~2"=="getprop ro.product.model" goto model
-          if /i "%~2"=="getprop ro.product.brand" goto brand
-          if /i "%~2"=="getprop ro.product.device" goto device
-          if /i "%~2"=="getprop ro.product.marketname" goto market
-          if /i "%~2"=="getprop ro.build.version.release" goto android
-          if /i "%~2"=="getprop ro.mi.os.version.name" goto hyper
-          if /i "%~2"=="getprop ro.build.type" goto buildtype
-          if /i "%~2"=="getprop ro.build.tags" goto tags
-          if /i "%~2"=="getprop ro.boot.verifiedbootstate" goto verified
-          if /i "%~2"=="getprop ro.boot.vbmeta.device_state" goto vbmeta
-          if /i "%~2"=="getprop ro.build.fingerprint" goto fingerprint
-          if /i "%~2"=="getprop ro.build.version.security_patch" goto patch
-          if /i "%~2"=="getprop ro.product.cpu.abi" goto abi
-          if /i "%~2"=="id" goto identity
-          if /i "%~2"=="cat /proc/meminfo | grep MemTotal" goto memtotal
-          if /i "%~2"=="df -h /data | tail -n 1" goto disk
+          set "COMMAND=%~2"
+          if /i "!COMMAND!"=="getprop ro.product.model; echo __DROID_TUNE_RC__$?" goto model
+          if /i "!COMMAND!"=="getprop ro.product.brand; echo __DROID_TUNE_RC__$?" goto brand
+          if /i "!COMMAND!"=="getprop ro.product.device; echo __DROID_TUNE_RC__$?" goto device
+          if /i "!COMMAND!"=="getprop ro.product.marketname; echo __DROID_TUNE_RC__$?" goto market
+          if /i "!COMMAND!"=="getprop ro.build.version.release; echo __DROID_TUNE_RC__$?" goto android
+          if /i "!COMMAND!"=="getprop ro.mi.os.version.name; echo __DROID_TUNE_RC__$?" goto hyper
+          if /i "!COMMAND!"=="getprop ro.build.type; echo __DROID_TUNE_RC__$?" goto buildtype
+          if /i "!COMMAND!"=="getprop ro.build.tags; echo __DROID_TUNE_RC__$?" goto tags
+          if /i "!COMMAND!"=="getprop ro.boot.verifiedbootstate; echo __DROID_TUNE_RC__$?" goto verified
+          if /i "!COMMAND!"=="getprop ro.boot.vbmeta.device_state; echo __DROID_TUNE_RC__$?" goto vbmeta
+          if /i "!COMMAND!"=="getprop ro.build.fingerprint; echo __DROID_TUNE_RC__$?" goto fingerprint
+          if /i "!COMMAND!"=="getprop ro.build.version.security_patch; echo __DROID_TUNE_RC__$?" goto patch
+          if /i "!COMMAND!"=="getprop ro.product.cpu.abi; echo __DROID_TUNE_RC__$?" goto abi
+          if /i "!COMMAND!"=="id; echo __DROID_TUNE_RC__$?" goto identity
+          if /i "!COMMAND!"=="cat /proc/meminfo | grep MemTotal; echo __DROID_TUNE_RC__$?" goto memtotal
+          if /i "!COMMAND!"=="df -h /data | tail -n 1; echo __DROID_TUNE_RC__$?" goto disk
+          echo(!COMMAND! | findstr /i /c:"settings get global " >nul
+          if not errorlevel 1 (
+            echo 0
+            echo __DROID_TUNE_RC__0
+            exit /b 0
+          )
+          if defined DROID_TUNE_FAIL_SETTINGS_WRITE (
+            echo(!COMMAND! | findstr /i /c:"settings put global animator_duration_scale 0" >nul
+            if not errorlevel 1 (
+              echo __DROID_TUNE_RC__1
+              exit /b 0
+            )
+          )
+          echo(!COMMAND! | findstr /i /c:"settings put global " >nul
+          if not errorlevel 1 (
+            echo __DROID_TUNE_RC__0
+            exit /b 0
+          )
+          echo(!COMMAND! | findstr /c:"; echo __DROID_TUNE_RC__$?" >nul
+          if not errorlevel 1 echo __DROID_TUNE_RC__0
           exit /b 0
           :state
           echo device
           exit /b 0
           :model
           echo 2406APNFAG
-          exit /b 0
+          goto success
           :brand
           echo Xiaomi
-          exit /b 0
+          goto success
           :device
           echo degas
-          exit /b 0
+          goto success
           :market
           echo Xiaomi 14T
-          exit /b 0
+          goto success
           :android
           echo 16
-          exit /b 0
+          goto success
           :hyper
           echo OS3.0
-          exit /b 0
+          goto success
           :buildtype
           echo user
-          exit /b 0
+          goto success
           :tags
           echo release-keys
-          exit /b 0
+          goto success
           :verified
           echo green
-          exit /b 0
+          goto success
           :vbmeta
           echo locked
-          exit /b 0
+          goto success
           :fingerprint
           echo Xiaomi/degas_global/degas:16/BUILD/BUILD:user/release-keys
-          exit /b 0
+          goto success
           :patch
           echo 2026-10-01
-          exit /b 0
+          goto success
           :abi
           echo arm64-v8a
-          exit /b 0
+          goto success
           :identity
           echo uid=2000(shell) gid=2000(shell) groups=2000(adb)
-          exit /b 0
+          goto success
           :memtotal
           echo MemTotal: 10485760 kB
-          exit /b 0
+          goto success
           :disk
           echo /dev/block/dm-60 235G 93G 141G 40%% /data/user/0
+          :success
+          echo __DROID_TUNE_RC__0
           exit /b 0
           '@
           [System.IO.File]::WriteAllText((Join-Path $mockDir "adb.cmd"), $mockAdb, [System.Text.Encoding]::ASCII)
@@ -142,7 +166,6 @@ jobs:
           [System.IO.File]::WriteAllText($smokeScript, $cmdText, [System.Text.UTF8Encoding]::new($false))
           $output = & cmd.exe /d /c "$smokeScript apply --dry-run" 2>&1 | Out-String
           $exitCode = $LASTEXITCODE
-          Remove-Item -LiteralPath $smokeScript -Force -ErrorAction SilentlyContinue
           if ($exitCode -ne 0) { throw ("CMD dry-run smoke test failed (exit $exitCode):" + [Environment]::NewLine + $output) }
           if ($output -match 'was unexpected at this time') { throw "CMD parser regression: $output" }
           if ($output -notmatch 'HyperOS: OS3.0') { throw "Official Xiaomi HyperOS markers were not recognized: $output" }
@@ -154,6 +177,48 @@ jobs:
           }
           if ($output -match 'cached_apps_freezer.*enabled') { throw "The app freezer must be read-only until explicitly tested: $output" }
           if ($output -notmatch 'trim-caches=0') { throw "Cache trimming must be disabled by default: $output" }
+
+          # Exercise real apply/restore paths against the mock ADB, not only dry-run.
+          $output = & cmd.exe /d /c "$smokeScript apply" 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { throw ("CMD mock apply failed (exit $exitCode):" + [Environment]::NewLine + $output) }
+
+          $snapshotsRoot = Join-Path (Get-Location).Path "snapshots"
+          $latestSnapshot = Get-ChildItem -LiteralPath $snapshotsRoot -Directory |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $latestSnapshot) { throw "CMD apply did not create a snapshot" }
+          $stateFile = Join-Path $latestSnapshot.FullName "state.tsv"
+          $settingsBeforeFile = Join-Path $latestSnapshot.FullName "settings_before.txt"
+          if (-not (Test-Path -LiteralPath $stateFile) -or -not (Test-Path -LiteralPath $settingsBeforeFile)) {
+            throw "CMD apply did not create state/snapshot files"
+          }
+          $appliedSettings = @(Get-Content -LiteralPath $stateFile | Where-Object { $_ -like "setting|*" })
+          if ($appliedSettings.Count -lt 3) { throw "CMD apply did not record all verified animation settings" }
+
+          $output = & cmd.exe /d /c "$smokeScript restore snapshots\$($latestSnapshot.Name)" 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { throw ("CMD mock restore failed (exit $exitCode):" + [Environment]::NewLine + $output) }
+
+          # A remote non-zero exit code must fail apply and must not be recorded as success.
+          $env:DROID_TUNE_FAIL_SETTINGS_WRITE = "1"
+          try {
+            $failedOutput = & cmd.exe /d /c "$smokeScript apply" 2>&1 | Out-String
+            $failedExitCode = $LASTEXITCODE
+          } finally {
+            Remove-Item Env:DROID_TUNE_FAIL_SETTINGS_WRITE -ErrorAction SilentlyContinue
+          }
+          if ($failedExitCode -eq 0) { throw "CMD apply reported success after a remote settings write failure" }
+          $failedSnapshot = Get-ChildItem -LiteralPath $snapshotsRoot -Directory |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $failedState = @(Get-Content -LiteralPath (Join-Path $failedSnapshot.FullName "state.tsv"))
+          $failedBefore = @(Get-Content -LiteralPath (Join-Path $failedSnapshot.FullName "settings_before.txt"))
+          if ($failedState -contains "setting|global|animator_duration_scale") {
+            throw "Failed settings operation was incorrectly recorded as applied"
+          }
+          if (-not ($failedBefore -contains "global|animator_duration_scale|0")) {
+            throw "Failed settings operation did not preserve its original value for rollback"
+          }
+          Remove-Item -LiteralPath $smokeScript -Force -ErrorAction SilentlyContinue
 
           $fixture = Join-Path $env:TEMP "droid-tune-report-fixture"
           New-Item -ItemType Directory -Force -Path $fixture | Out-Null

@@ -28,7 +28,7 @@ usage() { cat <<'EOF'
   --allow-unsupported-device разрешить apply на непроверенной модели
   --compile                  cmd package compile -m speed-profile -a
   --force-overlay-disable    settings put global disable_hw_overlay 1
-  --trim-caches               очистить пересоздаваемые кэши (необязательно)
+  --trim-caches              очистить пересоздаваемые кэши (необязательно)
   -h, --help
 EOF
 }
@@ -71,7 +71,8 @@ fi
 if [[ "$ACTION" == "restore" ]]; then
   [[ -n "$RESTORE_DIR" ]] || die "Укажите каталог: ./optimize.sh restore snapshots/2026....-......"
   [[ -d "$RESTORE_DIR" ]] || die "Каталог не найден: $RESTORE_DIR"
-  step "2/6" "Откат из $RESTORE_DIR..."; do_restore "$RESTORE_DIR"
+  step "2/6" "Откат из $RESTORE_DIR..."
+  do_restore "$RESTORE_DIR" || exit 1
   step "6/6" "Готово"; ok "Откат завершён. Рекомендуется перезагрузка."
   log "Проверьте: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления."; exit 0
 fi
@@ -99,36 +100,49 @@ SNAP_DIR="$(snapshot_create "$ROOT" "$DIAG")"; ok "Снимок: $SNAP_DIR"
 
 step "3/6" "Debloat (обратимый)..."
 mapfile -t REG < <(load_registry "$REGISTRY")
-CNT_UN=0; CNT_DIS=0; CNT_SKIP=0
+CNT_UN=0; CNT_DIS=0; CNT_SKIP=0; APPLY_ERRORS=0
 for line in "${REG[@]}"; do
   IFS='|' read -r pkg act desc <<<"$line"
-  if is_critical "$pkg"; then warn "Защищено (critical): $pkg — пропуск"; ((CNT_SKIP++)); continue; fi
-  if ! package_exists "$pkg"; then info "$pkg — не установлен, пропуск"; ((CNT_SKIP++)); continue; fi
+  if is_critical "$pkg"; then warn "Защищено (critical): $pkg — пропуск"; CNT_SKIP=$((CNT_SKIP + 1)); continue; fi
+  if ! package_exists "$pkg"; then info "$pkg — не установлен, пропуск"; CNT_SKIP=$((CNT_SKIP + 1)); continue; fi
   [[ "$DRY_RUN" -eq 1 ]] && { info "[dry] $act $pkg ($desc)"; continue; }
   case "$(debloat_one "$pkg" "$act")" in
-    uninstalled) ((CNT_UN++)) ;;
-    disabled|appops_only) ((CNT_DIS++)) ;;
-    *) ((CNT_SKIP++)) ;;
+    uninstalled) CNT_UN=$((CNT_UN + 1)) ;;
+    disabled|appops_only) CNT_DIS=$((CNT_DIS + 1)) ;;
+    partial|failed)
+      CNT_SKIP=$((CNT_SKIP + 1))
+      APPLY_ERRORS=$((APPLY_ERRORS + 1))
+      ;;
+    *) CNT_SKIP=$((CNT_SKIP + 1)) ;;
   esac
 done
 ok "Удалено: $CNT_UN · отключено/ограничено: $CNT_DIS · пропущено: $CNT_SKIP"
 
 step "4/6" "Ограничение фоновой активности..."
-[[ "$DRY_RUN" -eq 1 ]] || restrict_background "${REG[@]}"
+if [[ "$DRY_RUN" -eq 0 ]]; then
+  restrict_background "${REG[@]}" || APPLY_ERRORS=$((APPLY_ERRORS + 1))
+fi
 freezer_probe_and_apply
 
 step "5/6" "DNS / анимации / опциональная очистка кэша..."
-apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE" "$TRIM_CACHES"
+apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE" "$TRIM_CACHES" ||
+  APPLY_ERRORS=$((APPLY_ERRORS + 1))
 
 step "6/6" "Сводка"
-log "Режим привилегий : $MODE"
-log "Удалено          : $CNT_UN"
-log "Отключено        : $CNT_DIS"
-log "Пропущено        : $CNT_SKIP"
-log "Изменено настроек: $(wc -l < "$SNAP_DIR/settings_before.txt" | tr -d ' ')"
-log "Ограничено appops: $(wc -l < "$SNAP_DIR/appops_before.txt" | tr -d ' ')"
-log "DNS              : ${PRIVATE_DNS:-без изменений}"
+log "Режим привилегий        : $MODE"
+log "Удалено                 : $CNT_UN"
+log "Отключено               : $CNT_DIS"
+log "Пропущено               : $CNT_SKIP"
+log "Подтверждено settings   : $(grep -c '^setting|' "$SNAP_DIR/state.tsv" || true)"
+log "Подтверждено AppOps     : $(grep -c '^appops|' "$SNAP_DIR/state.tsv" || true)"
+log "Ошибок/неподтверждений  : $APPLY_ERRORS"
+log "DNS                     : ${PRIVATE_DNS:-без изменений}"
 ok "Снимок: $SNAP_DIR"
 log "${C_BOLD}Команда отката:${C_NC}"
 log "  ./optimize.sh restore $SNAP_DIR"
 warn "Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления."
+
+if [[ "$APPLY_ERRORS" -gt 0 ]]; then
+  warn "Применение завершилось частично: $APPLY_ERRORS операций не подтверждены. Используйте снимок для отката или проверьте ошибки выше."
+  exit 1
+fi
