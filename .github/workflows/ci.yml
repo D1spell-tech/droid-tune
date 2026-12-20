@@ -223,7 +223,7 @@ jobs:
           $fallbackReport = [System.IO.File]::ReadAllText((Join-Path $fallbackFixture "assessment.txt"))
           foreach ($expected in @(
             "Device surface sensor (SKIN): SKIN 31.0 C",
-            "Thermal HAL battery sensor: BATTERY 28.0 C",
+            "Thermal HAL current battery sensor: BATTERY 28.0 C",
             "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 74.0 C"
           )) {
             if ($fallbackReport -notlike "*$expected*") {
@@ -274,7 +274,7 @@ jobs:
             "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 44.9 C",
             "BATTERY 27.5 C [cached]",
             "GPU (devfreq-13000000.mali): state 47",
-            "Highest Thermal HAL static hot threshold: CPU (CPU) 117.0 C"
+            "Highest Thermal HAL static hot threshold: CPU 117.0 C"
           )) {
             if ($sourceReport -notlike "*$expected*") {
               throw "Sectioned Thermal HAL fixture missing '$expected': $sourceReport"
