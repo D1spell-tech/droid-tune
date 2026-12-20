@@ -152,6 +152,7 @@ echo     Android 16: OVERRIDE_QUOTA_ENFORCEMENT_TO_TOP_STARTED_JOBS НЕ при�
 
 set "NREC=0"
 if exist "%DIAG%\recommendations.txt" del "%DIAG%\recommendations.txt" >nul
+> "%DIAG%\recommendations.txt" echo # Installed package matches from the active registry; empty means zero matches.
 for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   if not "%%b"=="critical" (
     findstr /x /c:"package:%%a" "%DIAG%\packages_before.txt" >nul 2>&1
@@ -320,6 +321,12 @@ REM ═══════════════════ Подпрогра
 
 :REPORT
 call :REFRESH_REPORT_DATA
+where pwsh >nul 2>&1
+if not errorlevel 1 (
+  pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File "windows\diagnostics.ps1" -ReportDirectory "%ROOT_DIR%\%DIAG%"
+  if errorlevel 1 echo [WARN] Не удалось сформировать assessment.txt; исходные диагностики сохранены.
+  exit /b 0
+)
 where powershell >nul 2>&1
 if errorlevel 1 (
   echo [WARN] PowerShell не найден: assessment.txt не сформирован.

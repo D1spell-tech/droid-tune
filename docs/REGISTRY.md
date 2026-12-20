@@ -26,7 +26,7 @@ The hard-coded guard is an independent safety layer. When adding a critical pack
 
 registry/xiaomi14t_hyperos3.json is descriptive metadata for the current Xiaomi 14T / HyperOS 3 profile. The Bash and CMD runtime currently read packages.tsv, not JSON. The JSON file records the profile identity, package descriptions and aliases; it must not be presented as a second runtime source.
 
-The aliases_in_tsv field documents aliases that exist in the TSV but are intentionally not duplicated in the JSON packages array.
+The aliases_in_tsv field documents aliases that exist in the TSV but are intentionally not duplicated in the JSON packages array. The top-level `uad_ng_reference` object records the pinned upstream commit, the UAD-ng removal label for each matched package identifier, and entries not present in that upstream snapshot. It is descriptive only: the current runtime does not parse those labels or enforce UAD-ng's Recommended / Advanced / Expert / Unsafe gates.
 
 ## Adding or changing an entry
 

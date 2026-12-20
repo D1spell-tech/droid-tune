@@ -17,4 +17,7 @@ Notable project changes are recorded here.
 - Restricted the HyperOS label and default apply profile to Xiaomi builds with production / release-key / Verified Boot markers.
 - Reworked the Windows compatibility gate to avoid CMD block parsing errors and to recognise the Xiaomi 14T market name when the product model is a numeric code.
 - Added named thermal-sensor readings where the kernel or Android thermal service exposes them, plus top CPU-consumer snapshots and readable storage-health descriptors.
+- Shortened the Windows console output to a colour-coded summary; detailed process data and history remain in diagnostic files.
+- Added a thermalservice fallback for live sensor readings when kernel thermal sysfs is not readable, and corrected the zero-match package-catalogue count.
+- Documented and pinned the UAD-ng package-list reference and preserved its GPL-3.0 license text separately from Droid Tune's MIT license.
 - Added docs/ASSESSMENT.md describing the heuristic score, coverage and local history limitations.

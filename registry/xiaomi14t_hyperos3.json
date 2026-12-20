@@ -3,33 +3,178 @@
   "device": "Xiaomi 14T (degas) / HyperOS 3 / Android 16",
   "source": "Xiaomi ADB debloat presets + HyperOS community lists",
   "note": "action: safe_to_remove | disable_only | critical. critical = НЕ ТРОГАТЬ. Runtime-источник — packages.tsv (Termux без jq / .cmd без JSON-парсера).",
-  "aliases_in_tsv": ["com.miui.msa.global", "com.miui.catchlog", "com.android.browser"],
+  "aliases_in_tsv": [
+    "com.miui.msa.global",
+    "com.miui.catchlog",
+    "com.android.browser"
+  ],
   "hardcoded_guard": "lib/actions.sh:is_critical() + windows/optimize.cmd:ISCRIT защищают gsf, systemui, telecom, xmsf, miui.core, updater/OTA, notification, miwallpaper и др.",
   "packages": [
-    { "pkg": "com.miui.systemAdSolution",       "action": "disable_only",     "description": "MSA / System Ad Solution — рекламный модуль, лучше disable" },
-    { "pkg": "com.miui.analytics",              "action": "safe_to_remove",   "description": "Mi Analytics / телеметрия MIUI" },
-    { "pkg": "com.xiaomi.analytics",            "action": "disable_only",     "description": "Xiaomi Analytics, часто DELETE_FAILED_USER_RESTRICTED" },
-    { "pkg": "com.miui.daemon",                 "action": "disable_only",     "description": "MIUI Daemon" },
-    { "pkg": "com.miui.browser",                "action": "safe_to_remove",   "description": "Mi Browser (Global ROM: com.android.browser)" },
-    { "pkg": "com.miui.video",                  "action": "safe_to_remove",   "description": "Mi Video" },
-    { "pkg": "com.facebook.appmanager",         "action": "safe_to_remove",   "description": "Facebook App Manager" },
-    { "pkg": "com.facebook.services",           "action": "safe_to_remove",   "description": "Facebook Services" },
-    { "pkg": "com.facebook.system",             "action": "safe_to_remove",   "description": "Facebook System" },
-    { "pkg": "com.google.android.partnersetup", "action": "disable_only",     "description": "Google Partner Setup" },
-    { "pkg": "com.android.wallpaper.livepicker","action": "safe_to_remove",   "description": "Wallpaper Live Picker" },
-    { "pkg": "com.bsp.catchlog",                "action": "disable_only",     "description": "Catchlog — нужен для bugreport, только disable" },
-    { "pkg": "com.xiaomi.appfinder",            "action": "safe_to_remove",   "description": "App Finder" },
-    { "pkg": "com.xiaomi.tsmclient",            "action": "disable_only",     "description": "TSM Client — завязан на NFC/транспортные карты, не удалять" },
-    { "pkg": "com.xiaomi.vsimcore",             "action": "disable_only",     "description": "Vsim Core — виртуальная SIM / роуминг" },
-    { "pkg": "com.miui.barrage",                "action": "safe_to_remove",   "description": "Barrage" },
-    { "pkg": "com.xiaomi.mi_connect_service",   "action": "disable_only",     "description": "Mi Connect Service — удаление ломает Mi Share" },
-    { "pkg": "com.xiaomi.market",               "action": "disable_only",     "description": "GetApps / Mi Market" },
-    { "pkg": "com.miui.yellowpage",             "action": "safe_to_remove",   "description": "Yellow Pages" },
-    { "pkg": "com.xiaomi.joyose",               "action": "critical",         "description": "НЕ ТРОГАТЬ: Game Turbo, термальный контроль, FPS-профили" },
-    { "pkg": "com.google.android.gms",          "action": "critical",         "description": "НЕ ТРОГАТЬ: Google Play Services" },
-    { "pkg": "com.android.vending",             "action": "critical",         "description": "НЕ ТРОГАТЬ: Play Store" },
-    { "pkg": "com.miui.securitycenter",         "action": "critical",         "description": "НЕ ТРОГАТЬ: Security / разрешения" },
-    { "pkg": "com.android.phone",               "action": "critical",         "description": "НЕ ТРОГАТЬ: telephony" },
-    { "pkg": "com.xiaomi.finddevice",           "action": "critical",         "description": "НЕ ТРОГАТЬ: Find Device / anti-theft" }
-  ]
+    {
+      "pkg": "com.miui.systemAdSolution",
+      "action": "disable_only",
+      "description": "MSA / System Ad Solution — рекламный модуль, лучше disable"
+    },
+    {
+      "pkg": "com.miui.analytics",
+      "action": "safe_to_remove",
+      "description": "Mi Analytics / телеметрия MIUI"
+    },
+    {
+      "pkg": "com.xiaomi.analytics",
+      "action": "disable_only",
+      "description": "Xiaomi Analytics, часто DELETE_FAILED_USER_RESTRICTED"
+    },
+    {
+      "pkg": "com.miui.daemon",
+      "action": "disable_only",
+      "description": "MIUI Daemon"
+    },
+    {
+      "pkg": "com.miui.browser",
+      "action": "safe_to_remove",
+      "description": "Mi Browser (Global ROM: com.android.browser)"
+    },
+    {
+      "pkg": "com.miui.video",
+      "action": "safe_to_remove",
+      "description": "Mi Video"
+    },
+    {
+      "pkg": "com.facebook.appmanager",
+      "action": "safe_to_remove",
+      "description": "Facebook App Manager"
+    },
+    {
+      "pkg": "com.facebook.services",
+      "action": "safe_to_remove",
+      "description": "Facebook Services"
+    },
+    {
+      "pkg": "com.facebook.system",
+      "action": "safe_to_remove",
+      "description": "Facebook System"
+    },
+    {
+      "pkg": "com.google.android.partnersetup",
+      "action": "disable_only",
+      "description": "Google Partner Setup"
+    },
+    {
+      "pkg": "com.android.wallpaper.livepicker",
+      "action": "safe_to_remove",
+      "description": "Wallpaper Live Picker"
+    },
+    {
+      "pkg": "com.bsp.catchlog",
+      "action": "disable_only",
+      "description": "Catchlog — нужен для bugreport, только disable"
+    },
+    {
+      "pkg": "com.xiaomi.appfinder",
+      "action": "safe_to_remove",
+      "description": "App Finder"
+    },
+    {
+      "pkg": "com.xiaomi.tsmclient",
+      "action": "disable_only",
+      "description": "TSM Client — завязан на NFC/транспортные карты, не удалять"
+    },
+    {
+      "pkg": "com.xiaomi.vsimcore",
+      "action": "disable_only",
+      "description": "Vsim Core — виртуальная SIM / роуминг"
+    },
+    {
+      "pkg": "com.miui.barrage",
+      "action": "safe_to_remove",
+      "description": "Barrage"
+    },
+    {
+      "pkg": "com.xiaomi.mi_connect_service",
+      "action": "disable_only",
+      "description": "Mi Connect Service — удаление ломает Mi Share"
+    },
+    {
+      "pkg": "com.xiaomi.market",
+      "action": "disable_only",
+      "description": "GetApps / Mi Market"
+    },
+    {
+      "pkg": "com.miui.yellowpage",
+      "action": "safe_to_remove",
+      "description": "Yellow Pages"
+    },
+    {
+      "pkg": "com.xiaomi.joyose",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: Game Turbo, термальный контроль, FPS-профили"
+    },
+    {
+      "pkg": "com.google.android.gms",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: Google Play Services"
+    },
+    {
+      "pkg": "com.android.vending",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: Play Store"
+    },
+    {
+      "pkg": "com.miui.securitycenter",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: Security / разрешения"
+    },
+    {
+      "pkg": "com.android.phone",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: telephony"
+    },
+    {
+      "pkg": "com.xiaomi.finddevice",
+      "action": "critical",
+      "description": "НЕ ТРОГАТЬ: Find Device / anti-theft"
+    }
+  ],
+  "uad_ng_reference": {
+    "project": "Universal-Debloater-Alliance/universal-android-debloater-next-generation",
+    "dataset": "resources/assets/uad_lists.json",
+    "commit": "61fda8ba7b07aff0fb1351e705455ae3961fb868",
+    "commit_date": "2026-11-21",
+    "license": "GPL-3.0",
+    "note": "Reference-only metadata. These upstream labels are not runtime actions and are not synonyms for Droid Tune's safe_to_remove / disable_only / critical policy.",
+    "package_removal_labels": {
+      "com.miui.systemAdSolution": "Recommended",
+      "com.miui.analytics": "Recommended",
+      "com.miui.daemon": "Recommended",
+      "com.miui.video": "Recommended",
+      "com.facebook.appmanager": "Recommended",
+      "com.facebook.services": "Recommended",
+      "com.facebook.system": "Recommended",
+      "com.google.android.partnersetup": "Advanced",
+      "com.android.wallpaper.livepicker": "Advanced",
+      "com.bsp.catchlog": "Recommended",
+      "com.xiaomi.mi_connect_service": "Recommended",
+      "com.xiaomi.market": "Advanced",
+      "com.miui.yellowpage": "Recommended",
+      "com.xiaomi.joyose": "Expert",
+      "com.google.android.gms": "Expert",
+      "com.android.vending": "Expert",
+      "com.miui.securitycenter": "Expert",
+      "com.android.phone": "Expert",
+      "com.xiaomi.finddevice": "Expert",
+      "com.miui.msa.global": "Recommended",
+      "com.android.browser": "Advanced"
+    },
+    "packages_not_present_in_pinned_snapshot": [
+      "com.xiaomi.analytics",
+      "com.miui.browser",
+      "com.xiaomi.appfinder",
+      "com.xiaomi.tsmclient",
+      "com.xiaomi.vsimcore",
+      "com.miui.barrage",
+      "com.miui.catchlog"
+    ],
+    "unsafe_label_matches_in_profile": 0
+  }
 }

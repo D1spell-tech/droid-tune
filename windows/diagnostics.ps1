@@ -71,11 +71,36 @@ if ($ThermalMatch.Success) { $ThermalStatus = [int]$ThermalMatch.Groups[1].Value
 $ThermalZones = @()
 foreach ($Line in ((Read-TextFile 'thermal_zones.txt') -split '\r?\n')) {
     if ([string]::IsNullOrWhiteSpace($Line)) { continue }
-    $Parts = $Line -split ',', 3
+    $Parts = $Line -split '[,|]', 3
     if ($Parts.Count -lt 3) { continue }
     $TempC = Get-TemperatureC $Parts[2]
     if ($null -ne $TempC) {
         $ThermalZones += [pscustomobject]@{ Path = $Parts[0]; Name = $Parts[1]; TempC = $TempC }
+    }
+}
+# Some Xiaomi kernels restrict thermal sysfs to root but expose the same live sensors
+# through dumpsys thermalservice. Use it as a fallback, not as a second data source.
+if ($ThermalZones.Count -eq 0) {
+    foreach ($ThermalLine in ($ThermalText -split '\r?\n')) {
+        $Match = [regex]::Match($ThermalLine, 'mValue=([0-9]+(?:\.[0-9]+)?).*?mName=([^,}\s]+)')
+        if (-not $Match.Success) {
+            $Match = [regex]::Match($ThermalLine, 'mName=([^,}\s]+).*?mValue=([0-9]+(?:\.[0-9]+)?)')
+            if ($Match.Success) {
+                $SensorName = $Match.Groups[1].Value
+                $RawTemperature = $Match.Groups[2].Value
+            } else { continue }
+        } else {
+            $RawTemperature = $Match.Groups[1].Value
+            $SensorName = $Match.Groups[2].Value
+        }
+        $TempC = Get-TemperatureC $RawTemperature
+        if ($null -ne $TempC) {
+            $ThermalZones += [pscustomobject]@{
+                Path = 'thermalservice'
+                Name = $SensorName
+                TempC = $TempC
+            }
+        }
     }
 }
 $Hottest = $null
@@ -133,6 +158,12 @@ $RecommendationsPath = Join-Path $ReportDirectory 'recommendations.txt'
 if (Test-Path -LiteralPath $RecommendationsPath) {
     $RecommendationLines = (Read-TextFile 'recommendations.txt') -split '\r?\n'
     $BloatCount = @($RecommendationLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -notmatch '^\s*#' }).Count
+}
+$CatalogCount = $null
+$RepositoryRoot = Split-Path -Parent $ReportDirectory
+$RegistryPath = Join-Path $RepositoryRoot 'registry/packages.tsv'
+if (Test-Path -LiteralPath $RegistryPath) {
+    $CatalogCount = @([System.IO.File]::ReadAllLines($RegistryPath) | Where-Object { $_ -and $_ -notmatch '^\s*#' }).Count
 }
 
 # Available metrics only contribute to the weighted score and its coverage.
@@ -293,7 +324,7 @@ $Lines.Add("CPU load average (1 min): $(if ($null -ne $LoadAvg) { Format-Number 
 $Lines.Add("Logical CPU cores: $(if ($null -ne $Cores) { $Cores } else { 'unavailable' })")
 $Lines.Add("Load average per core: $(if ($null -ne $LoadPerCore) { Format-Number $LoadPerCore 3 } else { 'unavailable' })")
 $Lines.Add("Data partition usage: $(if ($null -ne $StoragePct) { "$(Format-Number $StoragePct)%" } else { 'unavailable' })")
-$Lines.Add("Installed package candidates for review: $(if ($null -ne $BloatCount) { $BloatCount } else { 'unavailable' })")
+$Lines.Add("Installed package candidates for review: $(if ($null -ne $BloatCount -and $null -ne $CatalogCount) { "$BloatCount / $CatalogCount" } elseif ($null -ne $BloatCount) { $BloatCount } else { 'unavailable' })")
 if (-not [string]::IsNullOrWhiteSpace($StorageHealthText)) {
     $Lines.Add('Readable storage health descriptors (raw):')
     foreach ($Descriptor in ($StorageHealthText -split '\r?\n' | Where-Object { $_ -and $_ -notmatch 'Permission denied|No such file' } | Select-Object -First 12)) { $Lines.Add($Descriptor) }
@@ -302,11 +333,6 @@ $Lines.Add("Root access: $(if ($RootAvailable) { 'available - read-only probes c
 if (-not [string]::IsNullOrWhiteSpace($RootDiagnosticsText)) {
     $Lines.Add('Root-only read-only descriptors:')
     foreach ($Descriptor in ($RootDiagnosticsText -split '\r?\n' | Where-Object { $_ } | Select-Object -First 20)) { $Lines.Add($Descriptor) }
-}
-if ($CpuTopLines.Count -gt 0) {
-    $Lines.Add('')
-    $Lines.Add('Top CPU consumers (raw dumpsys cpuinfo, first 12 lines):')
-    foreach ($CpuLine in $CpuTopLines) { $Lines.Add($CpuLine) }
 }
 $Lines.Add('')
 $Lines.Add('HEALTH SCORE BREAKDOWN')
@@ -379,5 +405,72 @@ $HistoryReport = $HistorySummary -join [Environment]::NewLine
 $HistoryOutputPath = Join-Path $ReportDirectory 'history_summary.txt'
 [System.IO.File]::WriteAllText($HistoryOutputPath, $HistoryReport + [Environment]::NewLine, $Utf8NoBom)
 
-Write-Output $Report
-Write-Output $HistoryReport
+# The complete report and history remain on disk. Keep the console output compact.
+$UseColor = [string]::IsNullOrEmpty($env:NO_COLOR)
+function Write-SummaryLine([string]$Label, [string]$Value, [string]$Color = 'Gray') {
+    $TextLine = "  {0,-20} {1}" -f ($Label + ':'), $Value
+    if ($UseColor) { Write-Host $TextLine -ForegroundColor $Color }
+    else { Write-Host $TextLine }
+}
+
+Write-Host ''
+if ($UseColor) {
+    Write-Host 'DROID TUNE  |  СВОДКА СОСТОЯНИЯ' -ForegroundColor Cyan
+    Write-Host '────────────────────────────────────────────────────' -ForegroundColor DarkGray
+} else {
+    Write-Host 'DROID TUNE  |  СВОДКА СОСТОЯНИЯ'
+    Write-Host '----------------------------------------------------'
+}
+$BatterySummary = if ($null -ne $BatteryLevel) { "$BatteryLevel%" } else { 'н/д' }
+if ($null -ne $BatteryTemp) { $BatterySummary += " · $(Format-Number $BatteryTemp) C" }
+$BatteryColor = if ($null -ne $BatteryTemp -and $BatteryTemp -gt 40) { 'Yellow' } else { 'Green' }
+Write-SummaryLine 'Батарея' $BatterySummary $BatteryColor
+
+if ($null -ne $Hottest) {
+    Write-SummaryLine 'Термодатчик' "$($Hottest.Name) · $(Format-Number $Hottest.TempC) C" 'Green'
+} else {
+    Write-SummaryLine 'Термодатчики' 'нет доступных значений (ADB/sysfs)' 'Yellow'
+}
+$TripSummary = if ($null -ne $HighestTripPoint) { "$($HighestTripPoint.Name) · $(Format-Number $HighestTripPoint.TempC) C" } else { 'не доступны' }
+Write-SummaryLine 'Thermal trip point' $TripSummary $(if ($null -ne $HighestTripPoint) { 'Gray' } else { 'DarkGray' })
+
+if ($null -ne $ThermalStatus) {
+    $ThermalTextLabel = switch ($ThermalStatus) { 0 { '0/6 · без thermal throttling' } 1 { '1/6 · лёгкий' } 2 { '2/6 · умеренный' } 3 { '3/6 · серьёзный' } 4 { '4/6 · критический' } default { "$ThermalStatus/6 · аварийный" } }
+    $ThermalColor = if ($ThermalStatus -eq 0) { 'Green' } elseif ($ThermalStatus -le 2) { 'Yellow' } else { 'Red' }
+    Write-SummaryLine 'Android thermal status' $ThermalTextLabel $ThermalColor
+}
+if ($null -ne $MemAvailablePct) { Write-SummaryLine 'Свободная RAM' "$(Format-Number $MemAvailablePct)% доступно" 'Green' }
+if ($null -ne $StoragePct) { Write-SummaryLine 'Занято /data' "$(Format-Number $StoragePct)% " 'Gray' }
+if ($null -ne $LoadPerCore) {
+    $CpuColor = if ($LoadPerCore -le 1) { 'Green' } elseif ($LoadPerCore -le 2) { 'Yellow' } else { 'Red' }
+    Write-SummaryLine 'CPU load / core' "$(Format-Number $LoadPerCore 3) · среднее за 1 мин" $CpuColor
+}
+if ($null -ne $BloatCount) {
+    $PackagesText = if ($null -ne $CatalogCount) { "$BloatCount совпадений из $CatalogCount записей" } else { "$BloatCount совпадений из каталога" }
+    Write-SummaryLine 'Пакеты из каталога' $PackagesText $(if ($BloatCount -eq 0) { 'Green' } else { 'Yellow' })
+}
+Write-SummaryLine 'Root' $(if ($RootAvailable) { 'доступен (read-only проверки)' } else { 'нет; обычный ADB-доступ' }) 'DarkGray'
+
+Write-Host ''
+if ($null -eq $OverallScore) {
+    Write-Host 'OVERALL HEALTH: unavailable' -ForegroundColor Yellow
+    Write-Host "DATA COVERAGE: $Coverage/100" -ForegroundColor Yellow
+} else {
+    $ScoreColor = if ($OverallScore -ge 80) { 'Green' } elseif ($OverallScore -ge 60) { 'Yellow' } else { 'Red' }
+    Write-Host "OVERALL HEALTH: $OverallScore/100 ($(Get-ScoreLabel $OverallScore))" -ForegroundColor $ScoreColor
+    $CoverageColor = if ($Coverage -ge 70) { 'Green' } elseif ($Coverage -ge 45) { 'Yellow' } else { 'Red' }
+    Write-Host "DATA COVERAGE: $Coverage/100 weighted points" -ForegroundColor $CoverageColor
+}
+if ($TotalPenalty -gt 0) {
+    $Shares = foreach ($Cause in $CausePenalty.Keys) {
+        $Share = [math]::Round(($CausePenalty[$Cause] / $TotalPenalty) * 100.0)
+        "$Cause $Share%"
+    }
+    Write-Host ("ROOT-CAUSE CONTRIBUTION: " + ($Shares -join '  |  ')) -ForegroundColor DarkGray
+} else {
+    Write-Host 'ROOT-CAUSE CONTRIBUTION: no observed penalties' -ForegroundColor Green
+}
+Write-Host ''
+Write-Host "Полный отчёт: $OutputPath" -ForegroundColor Cyan
+Write-Host "История: $HistoryOutputPath" -ForegroundColor DarkGray
+Write-Host "Сырые данные (CPU, thermal, battery и др.): $ReportDirectory" -ForegroundColor DarkGray

@@ -113,7 +113,7 @@ windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 
 ## Диагностические отчёты
 
-Обе версии записывают исходные показатели без изменения устройства в каталог `diagnostics/`. Сначала откройте `assessment.txt`, затем при необходимости изучите исходные файлы:
+Обе версии записывают исходные показатели без изменения устройства в каталог `diagnostics/`. Windows выводит короткую цветную сводку; полный отчёт и история остаются в `assessment.txt`, `history_summary.txt` и `history.csv`. Сырые сведения о процессах и CPU сохраняются в отдельных файлах и не загромождают консоль. Сначала откройте `assessment.txt`, затем при необходимости изучите исходные файлы:
 
 - `battery.txt`, `battery_sysfs.txt`, `battery_drain.txt` — заряд, температура, состояние батареи со стороны Android, доступные поля циклов / полной ёмкости и системную оценку расхода энергии.
 - `meminfo.txt`, `pressure_memory.txt` — общий объём и доступная RAM, а также давление памяти PSI, если оно предоставляется прошивкой.
@@ -186,11 +186,15 @@ shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
 
 ## Благодарности
 
-Проект реализован самостоятельно. На направление диагностики и исправления проблем повлияли идеи [android-doctor](https://github.com/knowamit/android-doctor). В Droid Tune используются собственные реализации на Bash / CMD, каталог пакетов, правила безопасности и формат снимков.
+Проект реализован самостоятельно. На направление диагностики и исправления проблем повлияли идеи [android-doctor](https://github.com/knowamit/android-doctor).
+
+При составлении каталога пакетов мы сверяли идентификаторы с базой [Universal Android Debloater Next Generation (UAD-ng)](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation), а именно с файлом [`resources/assets/uad_lists.json`](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/blob/61fda8ba7b07aff0fb1351e705455ae3961fb868/resources/assets/uad_lists.json) из зафиксированного коммита [`61fda8b`](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/commit/61fda8ba7b07aff0fb1351e705455ae3961fb868) от 21.11.2026. В той версии базы присутствуют 21 из 28 идентификаторов текущего `packages.tsv`; остальные позиции — дополнительные записи и алиасы профиля, которых в этом снимке UAD-ng нет. UAD-ng служит источником для сверки, но не является runtime-зависимостью; приложение UAD-ng в Droid Tune не включено.
+
+**Важно различать уровни риска:** категории UAD-ng (`Recommended`, `Advanced`, `Expert`, `Unsafe`) не равны действиям Droid Tune (`safe_to_remove`, `disable_only`, `critical`). Последние и защита критических пакетов — собственная политика Droid Tune. Категория UAD-ng сама по себе не означает, что пакет можно удалять на этом устройстве. В upstream-репозитории указана лицензия GPL-3.0; её текст сохранён в [`licenses/UAD-NG-GPL-3.0.txt`](licenses/UAD-NG-GPL-3.0.txt).
 
 ## Лицензия
 
-MIT. См. [LICENSE](LICENSE).
+MIT для собственного кода Droid Tune. См. [LICENSE](LICENSE). Лицензия стороннего источника UAD-ng указана отдельно: [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
 
 ## Отказ от ответственности
 

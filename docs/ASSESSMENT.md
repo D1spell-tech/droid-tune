@@ -57,3 +57,25 @@ The script displays a HyperOS version only if all of these local markers pass:
 This is a conservative local marker check, not an online Xiaomi ROM-signature verification service. Android Verified Boot's green state indicates a locked verified boot chain rooted in the device's OEM trust root, but properties are still local observations, not remote attestation. If any marker is absent or different, the HyperOS label is left blank and default apply is blocked.
 
 The default package profile additionally requires Xiaomi 14T (market name or model), codename degas, Android 16 and HyperOS 3. Other models require an explicit override and manual review of each action.
+
+
+## Windows console summary and report files
+
+The Windows CMD entry point prints a compact colour-coded summary at the end of `diagnose`, `apply` and `restore`. The console does not dump raw CPU process lists or the repeated-history table. Those remain available in `diagnostics/cpuinfo.txt`, `diagnostics/history_summary.txt` and the other raw files.
+
+The Windows PowerShell report uses these weighted groups:
+
+| Input | Weight | Scoring bands |
+|---|---:|---|
+| Battery full-charge capacity compared with design capacity; if unavailable, battery temperature alone | 20 (temperature-only fallback: 10) | Capacity: >=90%: 100; >=80%: 80; >=70%: 55; below 70%: 25. Temperature: <=35 C: 100; <=40 C: 80; <=45 C: 55; above 45 C: 25 |
+| /data partition usage | 20 | <=80%: 100; <=90%: 80; <=95%: 55; above 95%: 25 |
+| Memory availability, optionally constrained by PSI when exposed | 20 | Available RAM: >=30%: 100; >=20%: 80; >=10%: 55; below 10%: 25. PSI: <=0.1: 100; <=1: 80; <=5: 55; above 5: 25 |
+| 1-minute load average divided by logical CPU cores | 15 | <=0.5: 100; <=1: 80; <=2: 55; above 2: 30 |
+| Installed matches from the active package catalogue | 15 | 0: 100; 1–3: 85; 4–8: 65; 9–15: 45; above 15: 20 |
+| Android thermal status | 10 | 0: 100; 1: 90; 2: 70; 3: 45; 4: 25; 5–6: 5 |
+
+As in the Bash report, unavailable measurements are omitted from both score and coverage. The package group counts only matches from the active device catalogue; it does not count every app installed on the phone. The root-cause contribution line divides the observed weighted penalty points between broad categories. It is descriptive bookkeeping, not a diagnosis of the actual cause of slowdowns.
+
+The Bash and Windows score implementations currently use different metric groups and weights. Their scores should therefore be treated as platform-specific snapshots, not compared numerically with one another. The Windows score labels are: 80–100 HEALTHY, 60–79 DEGRADED, 40–59 UNHEALTHY, 0–39 CRITICAL. Its confidence labels are based on coverage: below 45 LOW, 45–69 LIMITED, 70 or higher GOOD.
+
+Kernel thermal-zone readings are preferred when readable. If shell access to thermal sysfs is restricted, the Windows report also tries named live sensors exposed by `dumpsys thermalservice`. Kernel trip-point thresholds are shown separately; they are configured limits, not temperatures observed during the current session.

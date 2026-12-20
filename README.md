@@ -113,7 +113,7 @@ Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, 
 
 ## Diagnostic reports
 
-Both entry points write raw, read-only measurements under `diagnostics/`. Start with `assessment.txt`, then inspect the source files as needed:
+Both entry points write raw, read-only measurements under `diagnostics/`. Windows prints a compact colour-coded console summary; the full assessment and history stay in `assessment.txt`, `history_summary.txt` and `history.csv`. Raw process / CPU data is kept in separate diagnostic files instead of being dumped into the console. Start with `assessment.txt`, then inspect the source files as needed:
 
 - `battery.txt`, `battery_sysfs.txt`, `battery_drain.txt` — charge level, temperature, Android health/status, readable cycle / full-charge capacity fields, and Android's estimated power-use breakdown.
 - `meminfo.txt`, `pressure_memory.txt` — RAM totals and Linux memory-pressure stall information (PSI), when exposed by the build.
@@ -186,11 +186,15 @@ See [FUNDING.md](FUNDING.md) for cryptocurrency contribution addresses and trans
 
 ## Credits
 
-The project is independently implemented. Its diagnostic-and-remediation direction was inspired by [android-doctor](https://github.com/knowamit/android-doctor). Droid Tune uses its own Bash / CMD implementation, package catalogue, safety rules and snapshot format.
+The project is independently implemented. Its diagnostic-and-remediation direction was inspired by [android-doctor](https://github.com/knowamit/android-doctor).
+
+The curated package catalogue was cross-checked against the package dataset from [Universal Android Debloater Next Generation (UAD-ng)](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation), specifically [`resources/assets/uad_lists.json`](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/blob/61fda8ba7b07aff0fb1351e705455ae3961fb868/resources/assets/uad_lists.json) at pinned commit [`61fda8b`](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/commit/61fda8ba7b07aff0fb1351e705455ae3961fb868) (2026-11-21). At that revision, 21 of the 28 package identifiers in the current Droid Tune TSV are present in the upstream dataset; the remaining entries are profile-specific additions or aliases not found in that snapshot. UAD-ng is a reference for package data, not a runtime dependency, and Droid Tune does not ship the UAD-ng application.
+
+**Important distinction:** UAD-ng's upstream removal labels (`Recommended`, `Advanced`, `Expert`, `Unsafe`) are not the same as Droid Tune's local actions (`safe_to_remove`, `disable_only`, `critical`). The local actions and critical-package guard are Droid Tune policy; a label from UAD-ng is not an instruction to remove a package on this device. The upstream repository declares GPL-3.0; its license text is preserved in [`licenses/UAD-NG-GPL-3.0.txt`](licenses/UAD-NG-GPL-3.0.txt).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT for Droid Tune's own code. See [LICENSE](LICENSE). The UAD-ng upstream license is separate; see [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
 
 ## Disclaimer
 
