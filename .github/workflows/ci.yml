@@ -272,7 +272,7 @@ jobs:
             "Battery temperature cross-check: BatteryService 39.7 C; current Thermal HAL 39.7 C; delta 0.0 C",
             "Device surface sensor (SKIN): SKIN 41.8 C",
             "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 44.9 C",
-            "BATTERY 27.5 C [cached]",
+            "BATTERY: 27.5 C [cached]",
             "GPU (devfreq-13000000.mali): state 47",
             "Highest Thermal HAL static hot threshold: CPU 117.0 C"
           )) {
