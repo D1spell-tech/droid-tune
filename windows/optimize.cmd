@@ -394,7 +394,8 @@ del "%SH_TMP%" >nul 2>&1
 if defined SH_REMOTE_RC (
   set "SH_RC=!SH_REMOTE_RC!"
 ) else (
-  set "SH_RC=!ADB_RC!"
+  echo [WARN] ADB не вернул маркер кода удалённой команды: %~1
+  set "SH_RC=127"
 )
 set "OUT=!OUT:~0,-1!"
 if not "!SH_RC!"=="0" exit /b 1
