@@ -13,9 +13,9 @@ Thank you for considering a contribution.
 
 registry/packages.tsv is the runtime source used by both entry points. Each non-comment line has three pipe-separated fields:
 
-\`\`\`text
+```text
 package.name|action|short description
-\`\`\`
+```
 
 Allowed actions:
 
@@ -38,16 +38,16 @@ Before adding or changing a package, document the device / ROM tested, what feat
 
 Run:
 
-\`\`\`sh
+```sh
 bash -n optimize.sh lib/*.sh tests/run.sh
 bash tests/run.sh
-\`\`\`
+```
 
 When available, also run:
 
-\`\`\`sh
+```sh
 shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
-\`\`\`
+```
 
 The GitHub Actions workflow runs the offline Bash regression suite and a Windows CLI help smoke test. These checks do not replace testing on a physical device.
 
