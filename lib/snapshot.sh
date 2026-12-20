@@ -157,6 +157,27 @@ appops_apply() {
   info "AppOps $1 $2 подтверждён: $actual"
 }
 
+package_verify_enabled() {
+  local pkg="$1" rc
+  package_probe "$pkg"
+  rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    warn "Пакет $pkg не подтверждён как установленный после отката (код проверки: $rc)"
+    return 1
+  fi
+  package_disabled_probe "$pkg"
+  rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    warn "Пакет $pkg всё ещё отключён после отката"
+    return 1
+  fi
+  if [[ "$rc" -ne 1 ]]; then
+    warn "Не удалось проверить enabled-состояние $pkg (код проверки: $rc)"
+    return 1
+  fi
+  info "Пакет $pkg установлен и включён"
+}
+
 appops_restore_one() {
   local expected="$3" target actual o
   target="$expected"
@@ -223,12 +244,14 @@ do_restore() {
           if ! sh_exec "pm enable --user 0 '$b'" >/dev/null; then
             warn "pm enable $b не удался"; rc=1
           fi
+          package_verify_enabled "$b" || rc=1
           ;;
         disabled)
           info "pm enable --user 0 $b"
           if ! sh_exec "pm enable --user 0 '$b'" >/dev/null; then
             warn "pm enable $b не удался"; rc=1
           fi
+          package_verify_enabled "$b" || rc=1
           ;;
       esac
     done < <(tr -d '\r' < "$d/state.tsv")
