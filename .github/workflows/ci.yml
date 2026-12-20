@@ -81,6 +81,24 @@ jobs:
           if /i "!COMMAND!"=="id; echo __DROID_TUNE_RC__$?" goto identity
           if /i "!COMMAND!"=="cat /proc/meminfo | grep MemTotal; echo __DROID_TUNE_RC__$?" goto memtotal
           if /i "!COMMAND!"=="df -h /data | tail -n 1; echo __DROID_TUNE_RC__$?" goto disk
+          echo(!COMMAND! | findstr /i /c:"settings get global " >nul
+          if not errorlevel 1 (
+            echo 0
+            echo __DROID_TUNE_RC__0
+            exit /b 0
+          )
+          if defined DROID_TUNE_FAIL_SETTINGS_WRITE (
+            echo(!COMMAND! | findstr /i /c:"settings put global animator_duration_scale 0" >nul
+            if not errorlevel 1 (
+              echo __DROID_TUNE_RC__1
+              exit /b 0
+            )
+          )
+          echo(!COMMAND! | findstr /i /c:"settings put global " >nul
+          if not errorlevel 1 (
+            echo __DROID_TUNE_RC__0
+            exit /b 0
+          )
           echo(!COMMAND! | findstr /c:"; echo __DROID_TUNE_RC__$?" >nul
           if not errorlevel 1 echo __DROID_TUNE_RC__0
           exit /b 0
@@ -148,7 +166,6 @@ jobs:
           [System.IO.File]::WriteAllText($smokeScript, $cmdText, [System.Text.UTF8Encoding]::new($false))
           $output = & cmd.exe /d /c "$smokeScript apply --dry-run" 2>&1 | Out-String
           $exitCode = $LASTEXITCODE
-          Remove-Item -LiteralPath $smokeScript -Force -ErrorAction SilentlyContinue
           if ($exitCode -ne 0) { throw ("CMD dry-run smoke test failed (exit $exitCode):" + [Environment]::NewLine + $output) }
           if ($output -match 'was unexpected at this time') { throw "CMD parser regression: $output" }
           if ($output -notmatch 'HyperOS: OS3.0') { throw "Official Xiaomi HyperOS markers were not recognized: $output" }
@@ -160,6 +177,48 @@ jobs:
           }
           if ($output -match 'cached_apps_freezer.*enabled') { throw "The app freezer must be read-only until explicitly tested: $output" }
           if ($output -notmatch 'trim-caches=0') { throw "Cache trimming must be disabled by default: $output" }
+
+          # Exercise real apply/restore paths against the mock ADB, not only dry-run.
+          $output = & cmd.exe /d /c "$smokeScript apply" 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { throw ("CMD mock apply failed (exit $exitCode):" + [Environment]::NewLine + $output) }
+
+          $snapshotsRoot = Join-Path (Get-Location).Path "snapshots"
+          $latestSnapshot = Get-ChildItem -LiteralPath $snapshotsRoot -Directory |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $latestSnapshot) { throw "CMD apply did not create a snapshot" }
+          $stateFile = Join-Path $latestSnapshot.FullName "state.tsv"
+          $settingsBeforeFile = Join-Path $latestSnapshot.FullName "settings_before.txt"
+          if (-not (Test-Path -LiteralPath $stateFile) -or -not (Test-Path -LiteralPath $settingsBeforeFile)) {
+            throw "CMD apply did not create state/snapshot files"
+          }
+          $appliedSettings = @(Get-Content -LiteralPath $stateFile | Where-Object { $_ -like "setting|*" })
+          if ($appliedSettings.Count -lt 3) { throw "CMD apply did not record all verified animation settings" }
+
+          $output = & cmd.exe /d /c "$smokeScript restore snapshots\$($latestSnapshot.Name)" 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { throw ("CMD mock restore failed (exit $exitCode):" + [Environment]::NewLine + $output) }
+
+          # A remote non-zero exit code must fail apply and must not be recorded as success.
+          $env:DROID_TUNE_FAIL_SETTINGS_WRITE = "1"
+          try {
+            $failedOutput = & cmd.exe /d /c "$smokeScript apply" 2>&1 | Out-String
+            $failedExitCode = $LASTEXITCODE
+          } finally {
+            Remove-Item Env:DROID_TUNE_FAIL_SETTINGS_WRITE -ErrorAction SilentlyContinue
+          }
+          if ($failedExitCode -eq 0) { throw "CMD apply reported success after a remote settings write failure" }
+          $failedSnapshot = Get-ChildItem -LiteralPath $snapshotsRoot -Directory |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $failedState = @(Get-Content -LiteralPath (Join-Path $failedSnapshot.FullName "state.tsv"))
+          $failedBefore = @(Get-Content -LiteralPath (Join-Path $failedSnapshot.FullName "settings_before.txt"))
+          if ($failedState -contains "setting|global|animator_duration_scale") {
+            throw "Failed settings operation was incorrectly recorded as applied"
+          }
+          if (-not ($failedBefore -contains "global|animator_duration_scale|0")) {
+            throw "Failed settings operation did not preserve its original value for rollback"
+          }
+          Remove-Item -LiteralPath $smokeScript -Force -ErrorAction SilentlyContinue
 
           $fixture = Join-Path $env:TEMP "droid-tune-report-fixture"
           New-Item -ItemType Directory -Force -Path $fixture | Out-Null
