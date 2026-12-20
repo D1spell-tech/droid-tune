@@ -149,3 +149,40 @@ jobs:
           if ($output -notmatch 'OVERALL HEALTH:') { throw "Windows health report was not generated: $output" }
           if ($output -notmatch 'ROOT-CAUSE CONTRIBUTION') { throw "Windows root-cause breakdown was not rendered: $output" }
           if ($output -match 'вЂ|â€|Ð') { throw "Console output contains likely mojibake: $output" }
+          
+          $fixture = Join-Path $env:TEMP "droid-tune-report-fixture"
+          New-Item -ItemType Directory -Force -Path $fixture | Out-Null
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          $nl = [Environment]::NewLine
+          $fixtureFiles = @{
+            "battery.txt" = ("level: 100" + $nl + "temperature: 300" + $nl + "health: 2" + $nl + "status: 5" + $nl)
+            "battery_sysfs.txt" = ("charge_full=9500000" + $nl + "charge_full_design=10000000" + $nl + "cycle_count=120" + $nl)
+            "thermalservice.txt" = ("Thermal Status: 0" + $nl)
+            "thermal_zones.txt" = ("thermal_zone0,CPU,85000" + $nl)
+            "thermal_trip_points.txt" = ("thermal_zone0,CPU,0,115000,critical" + $nl)
+            "meminfo.txt" = ("MemTotal: 8388608 kB" + $nl + "MemAvailable: 4194304 kB" + $nl)
+            "pressure_memory.txt" = ("some avg10=0.00 avg60=0.00 avg300=0.00 total=0" + $nl + "full avg10=0.00 avg60=0.00 avg300=0.00 total=0" + $nl)
+            "cpu_summary.txt" = ("0.25 0.30 0.20 1/100 10000" + $nl + "cores=8" + $nl)
+            "storage.txt" = ("/dev/block/dm-60 100G 40G 60G 40% /data" + $nl)
+            "recommendations.txt" = ""
+            "props.txt" = ("privilege_mode=adb" + $nl + "root_available=0" + $nl)
+            "cpuinfo.txt" = ""
+          }
+          foreach ($entry in $fixtureFiles.GetEnumerator()) {
+            [System.IO.File]::WriteAllText((Join-Path $fixture $entry.Key), $entry.Value, $utf8)
+          }
+          $fixtureOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $fixture 2>&1 | Out-String
+          $fixtureExit = $LASTEXITCODE
+          if ($fixtureExit -ne 0) { throw "PowerShell assessment fixture failed: $fixtureOutput" }
+          $fixtureReport = [System.IO.File]::ReadAllText((Join-Path $fixture "assessment.txt"))
+          foreach ($expected in @(
+            "OVERALL HEALTH: 100/100 (HEALTHY)",
+            "DATA COVERAGE: 100/100",
+            "Highest current sensor: CPU 85.0 C",
+            "Highest observed current-sensor maximum: 85.0 C",
+            "Highest exposed trip threshold: CPU 115.0 C",
+            "ROOT-CAUSE CONTRIBUTION"
+          )) {
+            if ($fixtureReport -notlike "*$expected*") { throw "Assessment fixture missing '$expected': $fixtureReport" }
+          }
+          if ($fixtureReport -match 'вЂ|â€|Ð') { throw "Assessment contains likely mojibake: $fixtureReport" }

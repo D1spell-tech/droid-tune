@@ -2,6 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 cd /d "%~dp0.."
+set "ROOT_DIR=%CD%"
 title Droid Tune - Android optimizer (ADB)
 
 set "ADB=adb.exe"
@@ -88,6 +89,10 @@ set "HYPER=!HYPEROS_NAME!"
 call :SH "getprop ro.build.version.security_patch" & set "PATCH=!OUT!"
 call :SH "getprop ro.product.cpu.abi" & set "ABI=!OUT!"
 call :SH "id" & set "ID=!OUT!"
+set "ROOT_AVAILABLE=0"
+set "ROOT_MODE=adb"
+call :SH "su -c id -u"
+if "!OUT!"=="0" ( set "ROOT_AVAILABLE=1" & set "ROOT_MODE=adb-root-readonly" )
 call :SH "cat /proc/meminfo | grep MemTotal" & set "MEM=!OUT!"
 call :SH "df -h /data | tail -n 1" & set "DISK=!OUT!"
 (
@@ -109,7 +114,8 @@ call :SH "df -h /data | tail -n 1" & set "DISK=!OUT!"
  echo id=!ID!
  echo mem=!MEM!
  echo disk=!DISK!
- echo privilege_mode=adb
+ echo privilege_mode=!ROOT_MODE!
+ echo root_available=!ROOT_AVAILABLE!
 ) > "%DIAG%\props.txt"
 type "%DIAG%\props.txt"
 if defined HYPEROS_NAME echo [OK] HyperOS: !HYPEROS_NAME! ^(official build markers passed^)
@@ -136,16 +142,11 @@ REM Extended read-only health and performance diagnostics.
 %ADB% %SER% exec-out "top -n 1 -b -s cpu 2>/dev/null | head -n 80" > "%DIAG%\top.txt" 2>&1
 %ADB% %SER% exec-out "dumpsys thermalservice" > "%DIAG%\thermalservice.txt" 2>&1
 %ADB% %SER% exec-out "for z in /sys/class/thermal/thermal_zone*; do [ -r $z/temp ] || continue; t=$(cat $z/type 2>/dev/null); v=$(cat $z/temp 2>/dev/null); echo $z,$t,$v; done" > "%DIAG%\thermal_zones.txt" 2>&1
+%ADB% %SER% exec-out "for z in /sys/class/thermal/thermal_zone*; do [ -d $z ] || continue; for f in $z/trip_point_*_temp; do [ -r $f ] || continue; n=$(basename $f _temp | sed 's/trip_point_//'); v=$(cat $f 2>/dev/null); t=$(cat $z/type 2>/dev/null); p=$(cat $z/$(basename $f _temp)_type 2>/dev/null); echo $z,$t,$n,$v,$p; done; done" > "%DIAG%\thermal_trip_points.txt" 2>&1
+if "!ROOT_AVAILABLE!"=="1" %ADB% %SER% exec-out "su -c 'for p in /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do [ -r $p ] && echo $(basename $p)=$(cat $p); done; for f in /sys/class/mmc_host/mmc0/mmc0:*/life_time /sys/class/mmc_host/mmc0/mmc0:*/pre_eol_info; do [ -r $f ] && echo $(basename $f)=$(cat $f); done'" > "%DIAG%\root_diagnostics.txt" 2>&1
 %ADB% %SER% exec-out "df -k /data" > "%DIAG%\storage.txt" 2>&1
 %ADB% %SER% exec-out "for f in /sys/class/mmc_host/mmc0/mmc0:*/life_time /sys/class/mmc_host/mmc0/mmc0:*/pre_eol_info /sys/devices/platform/*/health_descriptor/life_time_estimation_a /sys/devices/platform/*/health_descriptor/life_time_estimation_b; do [ -r $f ] || continue; echo $(basename $f)=$(cat $f); done" > "%DIAG%\storage_health.txt" 2>&1
 
-where powershell >nul 2>&1
-if not errorlevel 1 (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "windows\diagnostics.ps1" -ReportDirectory "%CD%\%DIAG%"
-  if errorlevel 1 echo [WARN] Не удалось сформировать assessment.txt; исходные диагностики сохранены.
-) else (
-  echo [WARN] PowerShell не найден: расширенный текстовый отчёт не собран.
-)
 
 echo     Android 16: OVERRIDE_QUOTA_ENFORCEMENT_TO_TOP_STARTED_JOBS НЕ применяется; упор на appops.
 
@@ -167,7 +168,8 @@ echo [OK] Найдено мусорных пакетов: !NREC!
 echo [WARN] Профиль пакетов предназначен для Xiaomi 14T (degas) / HyperOS 3 / Android 16.
 
 if /i "%ACTION%"=="diagnose" (
-  echo [OK] Диагностика завершена. Изменений не вносилось. Отчёт: %DIAG%\
+  echo [OK] Диагностика завершена. Изменений не вносилось.
+  call :REPORT
   echo      Для применения: optimize.cmd apply
   exit /b 0
 )
@@ -180,6 +182,7 @@ if /i "%ACTION%"=="restore" (
   echo [2/6] Откат из %RESTORE_DIR%...
   call :RESTORE "%RESTORE_DIR%"
   echo [6/6] Готово. Перезагрузите устройство; проверьте звонки, SMS, BT, Wi-Fi, камеру, уведомления.
+  call :REPORT
   exit /b 0
 )
 
@@ -229,22 +232,29 @@ echo [2/6] Снимок: %CD%\%SNAP%
 REM ─────────────── [3/6] Debloat ───────────────
 echo.
 echo [3/6] Debloat ^(обратимый^)...
-set /a CU=0 & set /a CD=0 & set /a CS=0
+set /a CU=0 & set /a CDIS=0 & set /a CS=0
 for /f "usebackq eol=# tokens=1,2,3 delims=|" %%a in ("%REG%") do (
   call :ISCRIT "%%a"
   if "!CRIT!"=="1" (
     echo [WARN] Защищено critical: %%a
     set /a CS+=1
   ) else (
+    set "PKG_INSTALLED=0"
     findstr /x /c:"package:%%a" "%DIAG%\packages_before.txt" >nul 2>&1
-    if errorlevel 1 (
+    if not errorlevel 1 set "PKG_INSTALLED=1"
+    if "!PKG_INSTALLED!"=="0" (
       findstr /x /c:"%%a" "%DIAG%\packages_plain.txt" >nul 2>&1
-      if errorlevel 1 ( echo [·] %%a - не установлен & set /a CS+=1 )
+      if not errorlevel 1 set "PKG_INSTALLED=1"
     )
-    if not errorlevel 1 call :DEBLOAT "%%a" "%%b"
+    if "!PKG_INSTALLED!"=="1" (
+      call :DEBLOAT "%%a" "%%b"
+    ) else (
+      echo [·] %%a - не установлен
+      set /a CS+=1
+    )
   )
 )
-echo [OK] Удалено: !CU! · Отключено/ограничено: !CD! · Пропущено: !CS!
+echo [OK] Удалено: !CU! · Отключено/ограничено: !CDIS! · Пропущено: !CS!
 
 REM ─────────────── [4/6] appops + freezer ───────────────
 echo.
@@ -253,8 +263,17 @@ for /f "usebackq eol=# tokens=1,2 delims=|" %%a in ("%REG%") do (
   if not "%%b"=="critical" (
     call :ISCRIT "%%a"
     if "!CRIT!"=="0" (
-      call :APPOPS "%%a" "RUN_IN_BACKGROUND" "ignore"
-      call :APPOPS "%%a" "RUN_ANY_IN_BACKGROUND" "ignore"
+      set "PKG_INSTALLED=0"
+      findstr /x /c:"package:%%a" "%DIAG%\packages_before.txt" >nul 2>&1
+      if not errorlevel 1 set "PKG_INSTALLED=1"
+      if "!PKG_INSTALLED!"=="0" (
+        findstr /x /c:"%%a" "%DIAG%\packages_plain.txt" >nul 2>&1
+        if not errorlevel 1 set "PKG_INSTALLED=1"
+      )
+      if "!PKG_INSTALLED!"=="1" (
+        call :APPOPS "%%a" "RUN_IN_BACKGROUND" "ignore"
+        call :APPOPS "%%a" "RUN_ANY_IN_BACKGROUND" "ignore"
+      )
     )
   )
 )
@@ -272,20 +291,20 @@ if "%DRY%"=="0" (
   ) else (
     echo [·] Private DNS не меняется.
   )
-  call :SETVAL "global" "animator_duration_scale" "0.5"
-  call :SETVAL "global" "window_animation_scale" "0.5"
-  call :SETVAL "global" "transition_animation_scale" "0.5"
+  call :SETVAL "global" "animator_duration_scale" "0"
+  call :SETVAL "global" "window_animation_scale" "0"
+  call :SETVAL "global" "transition_animation_scale" "0"
   call :SH "pm trim-caches 999999999"
   echo [·] trim-caches: !OUT!
   echo [·] disable_hw_overlay не трогаем ^(opt-in в Bash: --force-overlay-disable^)
-) else echo [dry] DNS=%DNS%, анимации=0.5, freezer, trim-caches
+) else echo [dry] DNS=%DNS%, анимации=0, freezer, trim-caches
 
 REM ─────────────── [6/6] Сводка ───────────────
 echo.
 echo [6/6] Сводка
 echo   Режим        : Windows ADB ^(exec-out^)
 echo   Удалено      : !CU!
-echo   Отключено    : !CD!
+echo   Отключено    : !CDIS!
 echo   Пропущено    : !CS!
 if defined DNS (set "DNS_LABEL=%DNS%") else set "DNS_LABEL=без изменений"
 echo   DNS          : !DNS_LABEL!
@@ -294,9 +313,35 @@ echo   Команда отката:
 echo     optimize.cmd restore %SNAP%
 echo.
 echo [WARN] Рекомендуется перезагрузка и проверка: звонки, SMS, Bluetooth, Wi-Fi, камера, уведомления.
+call :REPORT
 exit /b 0
 
 REM ═══════════════════ Подпрограммы ═══════════════════
+
+:REPORT
+call :REFRESH_REPORT_DATA
+where powershell >nul 2>&1
+if errorlevel 1 (
+  echo [WARN] PowerShell не найден: assessment.txt не сформирован.
+) else (
+  powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File "windows\diagnostics.ps1" -ReportDirectory "%ROOT_DIR%\%DIAG%"
+  if errorlevel 1 echo [WARN] Не удалось сформировать assessment.txt; исходные диагностики сохранены.
+)
+exit /b 0
+
+:REFRESH_REPORT_DATA
+%ADB% %SER% exec-out "dumpsys battery" > "%DIAG%\battery.txt" 2>&1
+%ADB% %SER% exec-out "for f in capacity temp health status cycle_count charge_full charge_full_design current_now voltage_now technology; do p=/sys/class/power_supply/battery/$f; [ -r $p ] && echo $f=$(cat $p); done" > "%DIAG%\battery_sysfs.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/meminfo" > "%DIAG%\meminfo.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/pressure/memory 2>/dev/null" > "%DIAG%\pressure_memory.txt" 2>&1
+%ADB% %SER% exec-out "cat /proc/loadavg; echo cores=$(grep -c ^processor /proc/cpuinfo)" > "%DIAG%\cpu_summary.txt" 2>&1
+%ADB% %SER% exec-out "dumpsys cpuinfo | head -n 100" > "%DIAG%\cpuinfo.txt" 2>&1
+%ADB% %SER% exec-out "dumpsys thermalservice" > "%DIAG%\thermalservice.txt" 2>&1
+%ADB% %SER% exec-out "for z in /sys/class/thermal/thermal_zone*; do [ -r $z/temp ] || continue; t=$(cat $z/type 2>/dev/null); v=$(cat $z/temp 2>/dev/null); echo $z,$t,$v; done" > "%DIAG%\thermal_zones.txt" 2>&1
+%ADB% %SER% exec-out "for z in /sys/class/thermal/thermal_zone*; do [ -d $z ] || continue; for f in $z/trip_point_*_temp; do [ -r $f ] || continue; n=$(basename $f _temp | sed 's/trip_point_//'); v=$(cat $f 2>/dev/null); t=$(cat $z/type 2>/dev/null); p=$(cat $z/$(basename $f _temp)_type 2>/dev/null); echo $z,$t,$n,$v,$p; done; done" > "%DIAG%\thermal_trip_points.txt" 2>&1
+%ADB% %SER% exec-out "df -k /data" > "%DIAG%\storage.txt" 2>&1
+%ADB% %SER% exec-out "for f in /sys/class/mmc_host/mmc0/mmc0:*/life_time /sys/class/mmc_host/mmc0/mmc0:*/pre_eol_info /sys/devices/platform/*/health_descriptor/life_time_estimation_a /sys/devices/platform/*/health_descriptor/life_time_estimation_b; do [ -r $f ] || continue; echo $(basename $f)=$(cat $f); done" > "%DIAG%\storage_health.txt" 2>&1
+exit /b 0
 
 :SH
 REM %~1 = команда устройства; результат в OUT (exec-out, без CRLF)
@@ -339,12 +384,12 @@ echo !OUT! | findstr /i /c:"disabled" /c:"Success" >nul
 if not errorlevel 1 (
   >>"%SNAP%\state.tsv" echo disabled^|%~1
   echo [OK] disabled-user: %~1
-  set /a CD+=1 & exit /b 0
+  set /a CDIS+=1 & exit /b 0
 )
 echo [WARN] disable-user %~1: !OUT! → fallback appops
 call :APPOPS "%~1" "RUN_IN_BACKGROUND" "ignore"
 call :APPOPS "%~1" "RUN_ANY_IN_BACKGROUND" "ignore"
-set /a CD+=1
+set /a CDIS+=1
 exit /b 0
 
 :APPOPS
