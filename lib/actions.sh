@@ -67,18 +67,26 @@ restrict_background() {
   ok "appops-ограничения применены к $n пакетам (мессенджеры/банки/критические не тронуты)"
 }
 freezer_probe_and_apply() {
-  local dry="$1" cur cfg
-  cur="$(sh_exec 'settings get global cached_apps_freezer' | head -n1)"
-  cfg="$(sh_exec 'device_config get activity_manager use_freezer' | head -n1)"
-  info "Зонд freezer: settings/global/cached_apps_freezer='${cur:-<пусто>}', device_config/activity_manager/use_freezer='${cfg:-<пусто>}'"
-  if [[ "$cur" == *"Invalid"* || "$cfg" == *"Invalid"* ]]; then
-    warn "Ключи freezer не читаются на этой сборке — пропуск (Android 16 может использовать device_config)."; return; fi
-  [[ "$dry" -eq 1 ]] && { info "[dry] cached_apps_freezer=enabled"; return; }
-  settings_apply global cached_apps_freezer enabled || warn "freezer: put не принят, пропущено"
+  local cfg controllers frozen
+  cfg="$(sh_exec 'device_config get activity_manager_native_boot use_freezer 2>/dev/null' | head -n1)"
+  controllers="$(sh_exec 'cat /sys/fs/cgroup/cgroup.controllers 2>/dev/null' | head -n1)"
+  frozen="$(sh_exec "dumpsys activity | grep -A 20 'Apps frozen:' | head -n 22" | head -n 22)"
+  info "App freezer (только чтение): activity_manager_native_boot/use_freezer='${cfg:-unavailable}', cgroup.controllers='${controllers:-unavailable}'"
+  if [[ "$cfg" == "true" && " $controllers " == *" freezer "* ]]; then
+    ok "App freezer включён и cgroup v2 freezer доступен."
+  else
+    info "App freezer автоматически не включаем: требуется подтверждение поддержки ядра и тестирование на устройстве."
+  fi
+  if [[ -n "$frozen" ]]; then
+    printf '%s\n' "$frozen" > "$DIAG/freezer_active.txt"
+  fi
 }
 apply_tweaks() {
-  local dry="$1" dns="$2" compile="$3" overlay="$4" o
-  [[ "$dry" -eq 1 ]] && { info "[dry] DNS=$dns, анимации=0.5, freezer, trim-caches"; return; }
+  local dry="$1" dns="$2" compile="$3" overlay="$4" trim_caches="$5" o
+  [[ "$dry" -eq 1 ]] && {
+    info "[dry] DNS=${dns:-без изменений}, анимации=0, disable_hw_overlay=${overlay}, trim-caches=${trim_caches}"
+    return
+  }
   safe_token "$dns" || { warn "DNS '$dns' отклонён, пропуск Private DNS"; dns=""; }
   if [[ -n "$dns" ]]; then
     settings_apply global private_dns_mode hostname || true
@@ -87,19 +95,23 @@ apply_tweaks() {
     info "Private DNS не меняется (передайте --dns=HOST для настройки)."
   fi
   for k in animator_duration_scale window_animation_scale transition_animation_scale; do
-    settings_apply global "$k" 0.5 || true
+    settings_apply global "$k" 0 || true
   done
   if [[ "$overlay" -eq 1 ]]; then
-    warn "disable_hw_overlay=1 включён вручную: на 14T обычно ↑ расход батареи. Откат через restore."
+    warn "disable_hw_overlay=1 включён вручную; эффект зависит от GPU/HWC и может увеличить расход."
     settings_apply global disable_hw_overlay 1 || true
   else
     info "disable_hw_overlay не трогаем (opt-in: --force-overlay-disable)"
   fi
-  info "pm trim-caches 999999999 ..."
-  o="$(sh_exec 'pm trim-caches 999999999')"
-  [[ "$o" == *"Error"* || "$o" == *"Unknown"* ]] && warn "trim-caches: ${o:0:140}" || ok "Кэш очищен"
+  if [[ "$trim_caches" -eq 1 ]]; then
+    warn "pm trim-caches удаляет пересоздаваемые кэши; возможны более медленные первые запуски приложений."
+    o="$(sh_exec 'pm trim-caches 999999999')"
+    [[ "$o" == *"Error"* || "$o" == *"Unknown"* ]] && warn "trim-caches: ${o:0:140}" || ok "Запрос очистки кэша выполнен"
+  else
+    info "trim-caches пропущен (opt-in: --trim-caches)"
+  fi
   if [[ "$compile" -eq 1 ]]; then
-    warn "cmd package compile -m speed-profile -a: bg-dexopt может занять 10–30 мин и нагреть устройство."
+    warn "cmd package compile -m speed-profile -a: операция может нагреть устройство и создать I/O-нагрузку."
     o="$(sh_exec 'cmd package compile -m speed-profile -a')"
     [[ "$o" == *"Error"* || "$o" == *"Unknown"* ]] && warn "compile: ${o:0:140}" || ok "Профильная компиляция запущена"
   else

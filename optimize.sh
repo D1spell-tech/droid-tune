@@ -12,7 +12,7 @@ done
 
 REGISTRY="$ROOT/registry/packages.tsv"
 DIAG="$ROOT/diagnostics"
-ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0; ALLOW_UNSUPPORTED_DEVICE=0
+ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0; TRIM_CACHES=0; ALLOW_UNSUPPORTED_DEVICE=0
 PRIVATE_DNS="${PRIVATE_DNS:-}"
 
 usage() { cat <<'EOF'
@@ -28,6 +28,7 @@ usage() { cat <<'EOF'
   --allow-unsupported-device разрешить apply на непроверенной модели
   --compile                  cmd package compile -m speed-profile -a
   --force-overlay-disable    settings put global disable_hw_overlay 1
+  --trim-caches               очистить пересоздаваемые кэши (необязательно)
   -h, --help
 EOF
 }
@@ -39,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --compile) COMPILE=1; shift ;;
     --force-overlay-disable) FORCE_OVERLAY_DISABLE=1; shift ;;
+    --trim-caches) TRIM_CACHES=1; shift ;;
     --allow-unsupported-device) ALLOW_UNSUPPORTED_DEVICE=1; shift ;;
     --mode=*) FORCE_MODE="${1#*=}"; shift ;;
     --serial=*) ADB_SERIAL="${1#*=}"; shift ;;
@@ -113,10 +115,10 @@ ok "Удалено: $CNT_UN · отключено/ограничено: $CNT_DIS
 
 step "4/6" "Ограничение фоновой активности..."
 [[ "$DRY_RUN" -eq 1 ]] || restrict_background "${REG[@]}"
-freezer_probe_and_apply "$DRY_RUN"
+freezer_probe_and_apply
 
-step "5/6" "DNS / GPU-CPU tweaks / кэш..."
-apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE"
+step "5/6" "DNS / анимации / опциональная очистка кэша..."
+apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE" "$TRIM_CACHES"
 
 step "6/6" "Сводка"
 log "Режим привилегий : $MODE"

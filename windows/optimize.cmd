@@ -15,6 +15,7 @@ set "RESTORE_DIR="
 set "DRY=0"
 set "DNS="
 set "ALLOW_UNSUPPORTED=0"
+set "TRIM_CACHES=0"
 set "TS="
 
 :parse
@@ -24,13 +25,14 @@ if /i "%~1"=="apply"    ( set "ACTION=apply"    & shift & goto parse )
 if /i "%~1"=="restore"  ( set "ACTION=restore" & set "RESTORE_DIR=%~2" & shift & shift & goto parse )
 if /i "%~1"=="--dry-run" ( set "DRY=1" & shift & goto parse )
 if /i "%~1"=="--allow-unsupported-device" ( set "ALLOW_UNSUPPORTED=1" & shift & goto parse )
+if /i "%~1"=="--trim-caches" ( set "TRIM_CACHES=1" & shift & goto parse )
 if /i "%~1"=="--dns"    ( set "DNS=%~2" & shift & shift & goto parse )
 if /i "%~1"=="-h"       ( goto help )
 if /i "%~1"=="--help"   ( goto help )
 echo [WARN] Неизвестный аргумент: %~1 & exit /b 2
 
 :help
-echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--allow-unsupported-device]
+echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--trim-caches] [--allow-unsupported-device]
 echo По умолчанию Private DNS не меняется. Переменная: ADB_SERIAL=... ; adb.exe должен быть в PATH.
 exit /b 0
 
@@ -129,7 +131,7 @@ echo [OK] Пакетов: !NPKG!
 %ADB% %SER% exec-out "ps -A -o PID,USER,STAT,NAME | head -n 80 | tr -d '\r'" > "%DIAG%\processes.txt" 2>nul
 %ADB% %SER% exec-out "dumpsys power | grep -i -A 12 'Wake Locks' | head -n 40 | tr -d '\r'" > "%DIAG%\wakelocks.txt" 2>nul
 %ADB% %SER% exec-out "dumpsys jobscheduler | grep -i -m 25 quota | tr -d '\r'" > "%DIAG%\jobscheduler_quota.txt" 2>nul
-%ADB% %SER% exec-out "device_config get activity_manager use_freezer | tr -d '\r'" > "%DIAG%\freezer_probe.txt" 2>nul
+%ADB% %SER% exec-out "{ echo use_freezer=$(device_config get activity_manager_native_boot use_freezer 2>/dev/null); echo cgroup_controllers=$(cat /sys/fs/cgroup/cgroup.controllers 2>/dev/null); dumpsys activity | grep -A 20 'Apps frozen:'; }" > "%DIAG%\freezer_probe.txt" 2>nul
 
 REM Extended read-only health and performance diagnostics.
 %ADB% %SER% exec-out "dumpsys battery" > "%DIAG%\battery.txt" 2>&1
@@ -278,13 +280,21 @@ for /f "usebackq eol=# tokens=1,2 delims=|" %%a in ("%REG%") do (
     )
   )
 )
-call :GETSET "global" "cached_apps_freezer"
-echo [·] Зонд freezer: cached_apps_freezer='!VAL!' ^(device_config см. %DIAG%\freezer_probe.txt^)
-if "%DRY%"=="0" call :SETVAL "global" "cached_apps_freezer" "enabled"
+set "FREEZER_CONFIG=0"
+set "FREEZER_CGROUP=0"
+findstr /i /c:"use_freezer=true" "%DIAG%\freezer_probe.txt" >nul 2>&1
+if not errorlevel 1 set "FREEZER_CONFIG=1"
+findstr /i /c:"cgroup_controllers=" "%DIAG%\freezer_probe.txt" | findstr /i /c:"freezer" >nul 2>&1
+if not errorlevel 1 set "FREEZER_CGROUP=1"
+if "!FREEZER_CONFIG!"=="1" if "!FREEZER_CGROUP!"=="1" (
+  echo [·] App freezer уже включён и cgroup v2 freezer доступен.
+) else (
+  echo [·] App freezer: поддержка не подтверждена; автоматически не включаем.
+)
 
-REM ─────────────── [5/6] DNS / анимации / кэш ───────────────
+REM ─────────────── [5/6] DNS / анимации / опциональная очистка кэша ───────────────
 echo.
-echo [5/6] DNS / GPU-CPU tweaks / кэш...
+echo [5/6] DNS / анимации / очистка кэша...
 if "%DRY%"=="0" (
   if defined DNS (
     call :SETVAL "global" "private_dns_mode" "hostname"
@@ -295,10 +305,14 @@ if "%DRY%"=="0" (
   call :SETVAL "global" "animator_duration_scale" "0"
   call :SETVAL "global" "window_animation_scale" "0"
   call :SETVAL "global" "transition_animation_scale" "0"
-  call :SH "pm trim-caches 999999999"
-  echo [·] trim-caches: !OUT!
+  if "%TRIM_CACHES%"=="1" (
+    call :SH "pm trim-caches 999999999"
+    echo [·] trim-caches: !OUT!
+  ) else (
+    echo [·] trim-caches пропущен ^(необязательная опция --trim-caches^).
+  )
   echo [·] disable_hw_overlay не трогаем ^(opt-in в Bash: --force-overlay-disable^)
-) else echo [dry] DNS=%DNS%, анимации=0, freezer, trim-caches
+) else echo [dry] DNS=%DNS%, анимации=0, freezer=без изменений, trim-caches=%TRIM_CACHES%
 
 REM ─────────────── [6/6] Сводка ───────────────
 echo.

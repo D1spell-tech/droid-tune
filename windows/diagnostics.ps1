@@ -68,43 +68,89 @@ $ThermalStatus = $null
 $ThermalMatch = [regex]::Match($ThermalText, '(?im)(?:Thermal Status|mStatus)\D*([0-6])')
 if ($ThermalMatch.Success) { $ThermalStatus = [int]$ThermalMatch.Groups[1].Value }
 
+function Get-ThermalCategory([object]$TypeCode, [string]$SensorName) {
+    # Android 14+ AIDL Thermal HAL TemperatureType values.
+    $TypeMap = @{
+        '0'='CPU'; '1'='GPU'; '2'='BATTERY'; '3'='SKIN'; '4'='USB_PORT';
+        '5'='POWER_AMPLIFIER'; '6'='BCL_VOLTAGE'; '7'='BCL_CURRENT';
+        '8'='BCL_PERCENTAGE'; '9'='NPU'; '10'='TPU'; '11'='DISPLAY';
+        '12'='MODEM'; '13'='SOC'; '14'='WIFI'; '15'='CAMERA';
+        '16'='FLASHLIGHT'; '17'='SPEAKER'; '18'='AMBIENT'; '19'='POGO'
+    }
+    $Code = if ($null -ne $TypeCode) { [string]$TypeCode } else { '' }
+    if ($TypeMap.ContainsKey($Code)) { return $TypeMap[$Code] }
+
+    $Name = [string]$SensorName
+    if ($Name -match '(?i)battery|batt') { return 'BATTERY' }
+    if ($Name -match '(?i)skin|surface|case') { return 'SKIN' }
+    if ($Name -match '(?i)gpu') { return 'GPU' }
+    if ($Name -match '(?i)cpu') { return 'CPU' }
+    if ($Name -match '(?i)npu') { return 'NPU' }
+    if ($Name -match '(?i)tpu') { return 'TPU' }
+    if ($Name -match '(?i)soc') { return 'SOC' }
+    return 'OTHER'
+}
+function Get-ThermalDisplayName([string]$Category, [string]$RawName) {
+    if ($Category -eq 'OTHER') { return $RawName }
+    if (-not [string]::IsNullOrWhiteSpace($RawName) -and $RawName -ne $Category) {
+        return "$Category ($RawName)"
+    }
+    return $Category
+}
+
 $ThermalZones = @()
 foreach ($Line in ((Read-TextFile 'thermal_zones.txt') -split '\r?\n')) {
     if ([string]::IsNullOrWhiteSpace($Line)) { continue }
     $Parts = $Line -split '[,|]', 3
     if ($Parts.Count -lt 3) { continue }
+    $RawSensorName = $Parts[1].Trim()
     $TempC = Get-TemperatureC $Parts[2]
     if ($null -ne $TempC) {
-        $ThermalZones += [pscustomobject]@{ Path = $Parts[0]; Name = $Parts[1]; TempC = $TempC }
+        $Category = (Get-ThermalCategory $null $RawSensorName)
+        $ThermalZones += [pscustomobject]@{
+            Path = $Parts[0]
+            Name = (Get-ThermalDisplayName $Category $RawSensorName)
+            RawName = $RawSensorName
+            Category = $Category
+            TypeCode = $null
+            TempC = $TempC
+        }
     }
 }
-# Some Xiaomi kernels restrict thermal sysfs to root but expose the same live sensors
-# through dumpsys thermalservice. Use it as a fallback, not as a second data source.
+# If kernel thermal sysfs is hidden, use the Thermal HAL data exposed by dumpsys.
+# Prefer mType (the Android HAL enum) over mName; vendors can use arbitrary names.
 if ($ThermalZones.Count -eq 0) {
     foreach ($ThermalLine in ($ThermalText -split '\r?\n')) {
-        $Match = [regex]::Match($ThermalLine, 'mValue=([0-9]+(?:\.[0-9]+)?).*?mName=([^,}\s]+)')
-        if (-not $Match.Success) {
-            $Match = [regex]::Match($ThermalLine, 'mName=([^,}\s]+).*?mValue=([0-9]+(?:\.[0-9]+)?)')
-            if ($Match.Success) {
-                $SensorName = $Match.Groups[1].Value
-                $RawTemperature = $Match.Groups[2].Value
-            } else { continue }
-        } else {
-            $RawTemperature = $Match.Groups[1].Value
-            $SensorName = $Match.Groups[2].Value
-        }
+        $ValueMatch = [regex]::Match($ThermalLine, 'mValue=([+-]?[0-9]+(?:\.[0-9]+)?)')
+        $NameMatch = [regex]::Match($ThermalLine, 'mName=([^,}\s]+)')
+        $TypeMatch = [regex]::Match($ThermalLine, 'mType=(-?[0-9]+)')
+        if (-not $ValueMatch.Success) { continue }
+        $RawTemperature = $ValueMatch.Groups[1].Value
+        $RawSensorName = if ($NameMatch.Success) { $NameMatch.Groups[1].Value } else { '' }
+        $TypeCode = if ($TypeMatch.Success) { $TypeMatch.Groups[1].Value } else { $null }
+        $Category = Get-ThermalCategory $TypeCode $RawSensorName
         $TempC = Get-TemperatureC $RawTemperature
         if ($null -ne $TempC) {
             $ThermalZones += [pscustomobject]@{
                 Path = 'thermalservice'
-                Name = $SensorName
+                Name = Get-ThermalDisplayName $Category $RawSensorName
+                RawName = $RawSensorName
+                Category = $Category
+                TypeCode = $TypeCode
                 TempC = $TempC
             }
         }
     }
 }
-$Hottest = $null
-if ($ThermalZones.Count -gt 0) { $Hottest = $ThermalZones | Sort-Object TempC -Descending | Select-Object -First 1 }
+$SkinSensors = @($ThermalZones | Where-Object { $_.Category -eq 'SKIN' })
+$BatterySensors = @($ThermalZones | Where-Object { $_.Category -eq 'BATTERY' })
+$ChipSensors = @($ThermalZones | Where-Object { $_.Category -in @('CPU','GPU','SOC','NPU','TPU') })
+$SkinHottest = $null
+$BatterySensorHottest = $null
+$ChipHottest = $null
+if ($SkinSensors.Count -gt 0) { $SkinHottest = $SkinSensors | Sort-Object TempC -Descending | Select-Object -First 1 }
+if ($BatterySensors.Count -gt 0) { $BatterySensorHottest = $BatterySensors | Sort-Object TempC -Descending | Select-Object -First 1 }
+if ($ChipSensors.Count -gt 0) { $ChipHottest = $ChipSensors | Sort-Object TempC -Descending | Select-Object -First 1 }
 
 $TripPoints = @()
 foreach ($Line in ((Read-TextFile 'thermal_trip_points.txt') -split '\r?\n')) {
@@ -200,16 +246,8 @@ if ($null -ne $MemAvailablePct) {
     $CategoryScores['Memory pressure'] = [double]$PsiScore
     $CategoryWeights['Memory pressure'] = 10
 }
-if ($null -ne $LoadPerCore) {
-    $CpuScore = if ($LoadPerCore -le 0.5) { 100 } elseif ($LoadPerCore -le 1) { 80 } elseif ($LoadPerCore -le 2) { 55 } else { 30 }
-    $CategoryScores['CPU load'] = [double]$CpuScore
-    $CategoryWeights['CPU load'] = 15
-}
-if ($null -ne $BloatCount) {
-    $BloatScore = if ($BloatCount -eq 0) { 100 } elseif ($BloatCount -le 3) { 85 } elseif ($BloatCount -le 8) { 65 } elseif ($BloatCount -le 15) { 45 } else { 20 }
-    $CategoryScores['Installed package candidates'] = [double]$BloatScore
-    $CategoryWeights['Installed package candidates'] = 15
-}
+# Load average is shown as context, not scored as CPU utilisation.
+# Package matches depend on the selected OEM profile and are not a device-health score.
 if ($null -ne $ThermalStatus -and $ThermalStatus -ge 0 -and $ThermalStatus -le 6) {
     $ThermalScore = switch ($ThermalStatus) { 0 { 100 } 1 { 90 } 2 { 70 } 3 { 45 } 4 { 25 } default { 5 } }
     $CategoryScores['Android thermal status'] = [double]$ThermalScore
@@ -244,7 +282,7 @@ $TotalPenalty = ($CausePenalty.Values | Measure-Object -Sum).Sum
 if ($null -eq $TotalPenalty) { $TotalPenalty = 0.0 }
 
 $HistoryPath = Join-Path $ReportDirectory 'history.csv'
-$HistoryHeader = 'timestamp,score,coverage,battery_temp_c,battery_capacity_pct,battery_cycles,thermal_status,max_current_temp_c,max_current_sensor,trip_threshold_max_c,mem_available_pct,psi_full_avg10,load_per_core,data_used_pct,bloat_count'
+$HistoryHeader = 'timestamp,score,coverage,battery_temp_c,battery_capacity_pct,battery_cycles,thermal_status,skin_temp_c,skin_sensor,chip_max_temp_c,chip_max_sensor,trip_threshold_max_c,mem_available_pct,psi_full_avg10,load_per_core,data_used_pct,bloat_count'
 $LegacyArchive = $null
 if (Test-Path -LiteralPath $HistoryPath) {
     $ExistingHistoryLines = [System.IO.File]::ReadAllLines($HistoryPath, [System.Text.Encoding]::UTF8)
@@ -261,9 +299,12 @@ if (Test-Path -LiteralPath $HistoryPath) {
 if (-not (Test-Path -LiteralPath $HistoryPath)) {
     [System.IO.File]::WriteAllText($HistoryPath, $HistoryHeader + [Environment]::NewLine, $Utf8NoBom)
 }
-$MaxCurrentTemp = $null
-$MaxCurrentSensor = $null
-if ($null -ne $Hottest) { $MaxCurrentTemp = $Hottest.TempC; $MaxCurrentSensor = $Hottest.Name }
+$SkinTemp = $null
+$SkinSensor = $null
+if ($null -ne $SkinHottest) { $SkinTemp = $SkinHottest.TempC; $SkinSensor = $SkinHottest.Name }
+$ChipMaxTemp = $null
+$ChipMaxSensor = $null
+if ($null -ne $ChipHottest) { $ChipMaxTemp = $ChipHottest.TempC; $ChipMaxSensor = $ChipHottest.Name }
 $TripMax = $null
 if ($null -ne $HighestTripPoint) { $TripMax = $HighestTripPoint.TempC }
 
@@ -277,8 +318,9 @@ function Csv-Field([object]$Value) {
 $HistoryTimestamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz'
 $HistoryFields = @(
     $HistoryTimestamp, $OverallScore, $Coverage, $BatteryTemp, $CapacityHealth,
-    (Parse-Number $CycleCount), $ThermalStatus, $MaxCurrentTemp, $MaxCurrentSensor,
-    $TripMax, $MemAvailablePct, $PsiFull, $LoadPerCore, $StoragePct, $BloatCount
+    (Parse-Number $CycleCount), $ThermalStatus, $SkinTemp, $SkinSensor,
+    $ChipMaxTemp, $ChipMaxSensor, $TripMax, $MemAvailablePct, $PsiFull,
+    $LoadPerCore, $StoragePct, $BloatCount
 )
 $CsvLine = (($HistoryFields | ForEach-Object { Csv-Field $_ }) -join ',') + [Environment]::NewLine
 [System.IO.File]::AppendAllText($HistoryPath, $CsvLine, $Utf8NoBom)
@@ -286,7 +328,7 @@ $CsvLine = (($HistoryFields | ForEach-Object { Csv-Field $_ }) -join ',') + [Env
 $HistoryRows = @(Import-Csv -LiteralPath $HistoryPath)
 $HistoricalTemps = @(
     foreach ($HistoryRow in $HistoryRows) {
-        $Value = Parse-Number $HistoryRow.max_current_temp_c
+        $Value = Parse-Number $HistoryRow.skin_temp_c
         if ($null -ne $Value) { $Value }
     }
 )
@@ -303,16 +345,26 @@ $Lines.Add("Battery status: $(if ($null -ne $BatteryStatus) { $BatteryStatus } e
 $Lines.Add("Cycle count: $(if ($null -ne $CycleCount) { $CycleCount } else { 'unavailable' })")
 $Lines.Add("Estimated capacity vs design: $(if ($null -ne $CapacityHealth) { "$(Format-Number $CapacityHealth)%" } else { 'unavailable' })")
 $Lines.Add('')
-$Lines.Add("Readable thermal zones: $($ThermalZones.Count)")
-if ($null -ne $Hottest) {
-    $Lines.Add("Highest current sensor: $($Hottest.Name) $(Format-Number $Hottest.TempC) C")
-} else { $Lines.Add('Highest current sensor: unavailable') }
-$Lines.Add("Highest observed current-sensor maximum: $(if ($null -ne $HistoricalMax) { "$(Format-Number $HistoricalMax) C" } else { 'unavailable' })")
+$Lines.Add("Readable thermal sensors: $($ThermalZones.Count)")
+if ($null -ne $SkinHottest) {
+    $Lines.Add("Device surface sensor (SKIN): $($SkinHottest.Name) $(Format-Number $SkinHottest.TempC) C")
+    $Lines.Add("Historical maximum surface sensor: $(if ($null -ne $HistoricalMax) { "$(Format-Number $HistoricalMax) C" } else { 'unavailable' })")
+} else {
+    $Lines.Add('Device surface sensor (SKIN): unavailable - no explicitly classified SKIN sensor')
+}
+if ($null -ne $BatterySensorHottest) {
+    $Lines.Add("Thermal HAL battery sensor: $($BatterySensorHottest.Name) $(Format-Number $BatterySensorHottest.TempC) C")
+}
+if ($null -ne $ChipHottest) {
+    $Lines.Add("Highest chip sensor (CPU/GPU/SoC/NPU): $($ChipHottest.Name) $(Format-Number $ChipHottest.TempC) C")
+} else {
+    $Lines.Add('Chip sensors (CPU/GPU/SoC/NPU): unavailable')
+}
 if ($null -ne $HighestTripPoint) {
     $Lines.Add("Highest exposed trip threshold: $($HighestTripPoint.Name) $(Format-Number $HighestTripPoint.TempC) C (type: $($HighestTripPoint.Type))")
 } else { $Lines.Add('Highest exposed trip threshold: unavailable') }
 foreach ($Zone in ($ThermalZones | Sort-Object TempC -Descending | Select-Object -First 12)) {
-    $Lines.Add(("  {0}: {1} C" -f $Zone.Name, (Format-Number $Zone.TempC)))
+    $Lines.Add(("  {0}: {1} C [{2}]" -f $Zone.Name, (Format-Number $Zone.TempC), $Zone.Category))
 }
 $Lines.Add("Android thermal status (0=none, 6=shutdown): $(if ($null -ne $ThermalStatus) { $ThermalStatus } else { 'unavailable' })")
 $Lines.Add('')
@@ -321,7 +373,7 @@ if ($null -ne $MemTotal -and $null -ne $MemAvailable) {
     $Lines.Add("MemAvailable: $(Format-Number $MemAvailablePct)% of total")
 } else { $Lines.Add('RAM: unavailable') }
 $Lines.Add("Memory PSI full avg10: $(if ($null -ne $PsiFull) { "$(Format-Number $PsiFull)%" } else { 'unavailable' })")
-$Lines.Add("CPU load average (1 min): $(if ($null -ne $LoadAvg) { Format-Number $LoadAvg 2 } else { 'unavailable' })")
+$Lines.Add("Load average (1 min; not CPU %): $(if ($null -ne $LoadAvg) { Format-Number $LoadAvg 2 } else { 'unavailable' })")
 $Lines.Add("Logical CPU cores: $(if ($null -ne $Cores) { $Cores } else { 'unavailable' })")
 $Lines.Add("Load average per core: $(if ($null -ne $LoadPerCore) { Format-Number $LoadPerCore 3 } else { 'unavailable' })")
 $Lines.Add("Data partition usage: $(if ($null -ne $StoragePct) { "$(Format-Number $StoragePct)%" } else { 'unavailable' })")
@@ -363,6 +415,7 @@ $Lines.Add('')
 $Lines.Add('Interpretation limits:')
 $Lines.Add('- RAM occupancy and process count are not, by themselves, proof of a problem.')
 $Lines.Add('- Thermal sensor names and trip thresholds are hardware-specific.')
+$Lines.Add('- Linux load average includes runnable and uninterruptible tasks; it is not CPU utilisation and is not included in this score.')
 $Lines.Add('- Trip thresholds are configured kernel limits, not temperatures observed in this session.')
 $Lines.Add('- Missing metrics are excluded from coverage; they are not automatically treated as faults.')
 $Lines.Add('- This score describes a snapshot; it does not prove optimization or speed.')
@@ -378,7 +431,8 @@ $HistoryMetrics = @(
     @{ Name = 'Battery temp C'; Property = 'battery_temp_c' },
     @{ Name = 'Battery capacity %'; Property = 'battery_capacity_pct' },
     @{ Name = 'Thermal status'; Property = 'thermal_status' },
-    @{ Name = 'Highest current sensor C'; Property = 'max_current_temp_c' },
+    @{ Name = 'Highest surface sensor C'; Property = 'skin_temp_c' },
+    @{ Name = 'Highest chip sensor C'; Property = 'chip_max_temp_c' },
     @{ Name = 'Highest trip threshold C'; Property = 'trip_threshold_max_c' },
     @{ Name = 'RAM available %'; Property = 'mem_available_pct' },
     @{ Name = 'CPU load per core'; Property = 'load_per_core' },
@@ -427,10 +481,13 @@ if ($null -ne $BatteryTemp) { $BatterySummary += " · $(Format-Number $BatteryTe
 $BatteryColor = if ($null -ne $BatteryTemp -and $BatteryTemp -gt 40) { 'Yellow' } else { 'Green' }
 Write-SummaryLine 'Батарея' $BatterySummary $BatteryColor
 
-if ($null -ne $Hottest) {
-    Write-SummaryLine 'Термодатчик' "$($Hottest.Name) · $(Format-Number $Hottest.TempC) C" 'Green'
+if ($null -ne $SkinHottest) {
+    Write-SummaryLine 'Температура поверхности' "$($SkinHottest.Name) · $(Format-Number $SkinHottest.TempC) C" 'Green'
 } else {
-    Write-SummaryLine 'Термодатчики' 'нет доступных значений (ADB/sysfs)' 'Yellow'
+    Write-SummaryLine 'Температура поверхности' 'нет датчика SKIN; значение не подменяем CPU' 'DarkGray'
+}
+if ($null -ne $ChipHottest) {
+    Write-SummaryLine 'Температура чипа' "$($ChipHottest.Name) · $(Format-Number $ChipHottest.TempC) C" 'Gray'
 }
 $TripSummary = if ($null -ne $HighestTripPoint) { "$($HighestTripPoint.Name) · $(Format-Number $HighestTripPoint.TempC) C" } else { 'не доступны' }
 Write-SummaryLine 'Thermal trip point' $TripSummary $(if ($null -ne $HighestTripPoint) { 'Gray' } else { 'DarkGray' })
@@ -443,8 +500,7 @@ if ($null -ne $ThermalStatus) {
 if ($null -ne $MemAvailablePct) { Write-SummaryLine 'Свободная RAM' "$(Format-Number $MemAvailablePct)% доступно" 'Green' }
 if ($null -ne $StoragePct) { Write-SummaryLine 'Занято /data' "$(Format-Number $StoragePct)% " 'Gray' }
 if ($null -ne $LoadPerCore) {
-    $CpuColor = if ($LoadPerCore -le 1) { 'Green' } elseif ($LoadPerCore -le 2) { 'Yellow' } else { 'Red' }
-    Write-SummaryLine 'CPU load / core' "$(Format-Number $LoadPerCore 3) · среднее за 1 мин" $CpuColor
+    Write-SummaryLine 'Load average / core' "$(Format-Number $LoadPerCore 3) · не загрузка CPU в %" 'Gray'
 }
 if ($null -ne $BloatCount) {
     $PackagesText = if ($null -ne $CatalogCount) { "$BloatCount совпадений из $CatalogCount записей" } else { "$BloatCount совпадений из каталога" }

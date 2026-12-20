@@ -152,6 +152,8 @@ jobs:
           if ($output -match 'Top CPU consumers|READ-ONLY DIAGNOSTIC HISTORY') {
             throw "Verbose raw diagnostic data must stay in files, not the console: $output"
           }
+          if ($output -match 'cached_apps_freezer.*enabled') { throw "The app freezer must be read-only until explicitly tested: $output" }
+          if ($output -notmatch 'trim-caches=0') { throw "Cache trimming must be disabled by default: $output" }
 
           $fixture = Join-Path $env:TEMP "droid-tune-report-fixture"
           New-Item -ItemType Directory -Force -Path $fixture | Out-Null
@@ -180,9 +182,9 @@ jobs:
           $fixtureReport = [System.IO.File]::ReadAllText((Join-Path $fixture "assessment.txt"))
           foreach ($expected in @(
             "OVERALL HEALTH: 100/100 (HEALTHY)",
-            "DATA COVERAGE: 100/100",
-            "Highest current sensor: CPU 85.0 C",
-            "Highest observed current-sensor maximum: 85.0 C",
+            "DATA COVERAGE: 70/100",
+            "Device surface sensor (SKIN): unavailable - no explicitly classified SKIN sensor",
+            "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 85.0 C",
             "Highest exposed trip threshold: CPU 115.0 C",
             "ROOT-CAUSE CONTRIBUTION",
             "Installed package candidates for review: 0"
@@ -211,47 +213,20 @@ jobs:
           }
           [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermal_zones.txt"), "", $utf8)
           [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermal_trip_points.txt"), "", $utf8)
-          [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermalservice.txt"), ("Thermal Status: 0" + $nl + "Temperature{mValue=74.0, mType=3, mName=SOC}" + $nl), $utf8)
+          $thermalFixtureText = "Thermal Status: 0" + $nl +
+            "Temperature{mValue=74.0, mType=0, mName=CPU}" + $nl +
+            "Temperature{mValue=28.0, mType=2, mName=Battery}" + $nl +
+            "Temperature{mValue=31.0, mType=3, mName=Skin}" + $nl
+          [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermalservice.txt"), $thermalFixtureText, $utf8)
           $fallbackOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $fallbackFixture 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "Thermalservice fallback fixture failed: $fallbackOutput" }
           $fallbackReport = [System.IO.File]::ReadAllText((Join-Path $fallbackFixture "assessment.txt"))
-          if ($fallbackReport -notlike "*Highest current sensor: SOC 74.0 C*") {
-            throw "Thermalservice fallback did not recover its live sensor: $fallbackReport"
-          }
-          
-          $fixture = Join-Path $env:TEMP "droid-tune-report-fixture"
-          New-Item -ItemType Directory -Force -Path $fixture | Out-Null
-          $utf8 = [System.Text.UTF8Encoding]::new($false)
-          $nl = [Environment]::NewLine
-          $fixtureFiles = @{
-            "battery.txt" = ("level: 100" + $nl + "temperature: 300" + $nl + "health: 2" + $nl + "status: 5" + $nl)
-            "battery_sysfs.txt" = ("charge_full=9500000" + $nl + "charge_full_design=10000000" + $nl + "cycle_count=120" + $nl)
-            "thermalservice.txt" = ("Thermal Status: 0" + $nl)
-            "thermal_zones.txt" = ("thermal_zone0,CPU,85000" + $nl)
-            "thermal_trip_points.txt" = ("thermal_zone0,CPU,0,115000,critical" + $nl)
-            "meminfo.txt" = ("MemTotal: 8388608 kB" + $nl + "MemAvailable: 4194304 kB" + $nl)
-            "pressure_memory.txt" = ("some avg10=0.00 avg60=0.00 avg300=0.00 total=0" + $nl + "full avg10=0.00 avg60=0.00 avg300=0.00 total=0" + $nl)
-            "cpu_summary.txt" = ("0.25 0.30 0.20 1/100 10000" + $nl + "cores=8" + $nl)
-            "storage.txt" = ("/dev/block/dm-60 100G 40G 60G 40% /data" + $nl)
-            "recommendations.txt" = ""
-            "props.txt" = ("privilege_mode=adb" + $nl + "root_available=0" + $nl)
-            "cpuinfo.txt" = ""
-          }
-          foreach ($entry in $fixtureFiles.GetEnumerator()) {
-            [System.IO.File]::WriteAllText((Join-Path $fixture $entry.Key), $entry.Value, $utf8)
-          }
-          $fixtureOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $fixture 2>&1 | Out-String
-          $fixtureExit = $LASTEXITCODE
-          if ($fixtureExit -ne 0) { throw "PowerShell assessment fixture failed: $fixtureOutput" }
-          $fixtureReport = [System.IO.File]::ReadAllText((Join-Path $fixture "assessment.txt"))
           foreach ($expected in @(
-            "OVERALL HEALTH: 100/100 (HEALTHY)",
-            "DATA COVERAGE: 100/100",
-            "Highest current sensor: CPU 85.0 C",
-            "Highest observed current-sensor maximum: 85.0 C",
-            "Highest exposed trip threshold: CPU 115.0 C",
-            "ROOT-CAUSE CONTRIBUTION"
+            "Device surface sensor (SKIN): SKIN 31.0 C",
+            "Thermal HAL battery sensor: BATTERY 28.0 C",
+            "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 74.0 C"
           )) {
-            if ($fixtureReport -notlike "*$expected*") { throw "Assessment fixture missing '$expected': $fixtureReport" }
+            if ($fallbackReport -notlike "*$expected*") {
+              throw "Thermal HAL category parsing failed for '$expected': $fallbackReport"
+            }
           }
-          if ($fixtureReport -match 'вЂ|â€|Ð') { throw "Assessment contains likely mojibake: $fixtureReport" }

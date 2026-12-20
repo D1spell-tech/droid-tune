@@ -93,7 +93,7 @@ windows\optimize.cmd apply
 windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 ```
 
-Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, --dry-run, --dns HOST and --allow-unsupported-device. Bash-only options --compile and --force-overlay-disable are not available in CMD.
+Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, --dry-run, --dns HOST, --trim-caches and --allow-unsupported-device. Bash-only options --compile and --force-overlay-disable are not available in CMD. The app freezer is probed read-only and is not enabled automatically.
 
 ## Commands and options
 
@@ -106,9 +106,10 @@ Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, 
 | --mode | Force the Bash transport (adb, shizuku or root). |
 | --serial=SERIAL | Select the ADB device. |
 | --dns | Set Android Private DNS (Bash: --dns=HOST; Windows: --dns HOST). Omitted by default; current DNS is left unchanged. |
-| --allow-unsupported-device | Bypass the Xiaomi / HyperOS / Android compatibility gate. |
+| --allow-unsupported-device | Bypass the current Xiaomi 14T compatibility gate. This does not make the Xiaomi package list universal; it still runs the same profile and requires manual review. |
 | --compile | Run cmd package compile -m speed-profile -a (Bash only; may take time and increase device temperature). |
 | --force-overlay-disable | Set disable_hw_overlay=1 (Bash only; opt-in). |
+| --trim-caches | Explicitly request pm trim-caches; disabled by default because caches are recreated and may make first launches slower. |
 | NO_COLOR=1 | Disable coloured output. |
 
 ## Diagnostic reports
@@ -132,7 +133,9 @@ ADB / Shizuku may not be allowed to read battery capacity, cycle count, thermal 
 - registry/packages.tsv is the runtime catalogue used by Bash and CMD. A package name match does not make an action safe on every ROM.
 - registry/xiaomi14t_hyperos3.json stores descriptive profile metadata; the scripts read the TSV, not JSON. See [docs/REGISTRY.md](docs/REGISTRY.md).
 - A snapshot is not a full device backup and cannot restore user data.
-- pm trim-caches clears recreatable app caches. The snapshot cannot restore their contents.
+- pm trim-caches is opt-in (--trim-caches); it clears recreatable app caches, which the snapshot cannot restore.
+- The current CMD/Bash packages.tsv profile is still Xiaomi 14T-specific. --allow-unsupported-device bypasses the gate but does not select a safe profile for another OEM.
+- No CPU/GPU frequency, governor, scheduler or thermal-limit changes are applied. The app-freezer state is only probed; it is not changed automatically.
 - Optional package compilation changes generated optimisation artefacts and is not undone by restore.
 - The diagnostic score is an inspection aid, not proof of optimization or a before/after benchmark. Successful execution does not prove that battery life or performance improved.
 - After applying changes, reboot and verify calls, SMS, mobile data, Wi-Fi, Bluetooth, NFC, notifications, camera, banking apps and Xiaomi-specific features you rely on.
