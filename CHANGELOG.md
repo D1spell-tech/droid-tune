@@ -24,3 +24,5 @@ Notable project changes are recorded here.
 - Removed Linux load average and OEM package-catalogue matches from the Windows health score; both remain contextual diagnostics instead of inferred health penalties.
 - Changed app-freezer handling to read-only capability checks and made cache trimming opt-in via --trim-caches.
 - Added docs/ASSESSMENT.md describing the heuristic score, coverage and local history limitations.
+- Fixed Windows Thermal HAL parsing to separate current temperatures, cached temperatures, cooling-device throttle states and static hot thresholds; cached values no longer enter current readings or history.
+- Made BatteryService the primary Windows battery-temperature score source and added a Thermal HAL cross-check with a mismatch warning and an explicitly labelled fallback.

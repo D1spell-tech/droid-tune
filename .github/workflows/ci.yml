@@ -230,3 +230,79 @@ jobs:
               throw "Thermal HAL category parsing failed for '$expected': $fallbackReport"
             }
           }
+
+          # Match the user's Android 16 dump shape: current/cached temperatures,
+          # separate CoolingDevice states and static HAL thresholds.
+          $sourceFixture = Join-Path $env:TEMP "droid-tune-thermal-sections"
+          New-Item -ItemType Directory -Force -Path $sourceFixture | Out-Null
+          foreach ($entry in $fixtureFiles.GetEnumerator()) {
+            Copy-Item -LiteralPath (Join-Path $fixture $entry.Key) -Destination (Join-Path $sourceFixture $entry.Key) -Force
+          }
+          [System.IO.File]::WriteAllText((Join-Path $sourceFixture "battery.txt"),
+            ("level: 81" + $nl + "temperature: 397" + $nl + "health: 2" + $nl + "status: 2" + $nl), $utf8)
+          [System.IO.File]::WriteAllText((Join-Path $sourceFixture "thermal_zones.txt"), "", $utf8)
+          [System.IO.File]::WriteAllText((Join-Path $sourceFixture "thermal_trip_points.txt"), "", $utf8)
+          $sectionedThermalText = @'
+          Thermal Status: 0
+          Cached temperatures:
+              Temperature{mValue=74.044, mType=0, mName=CPU, mStatus=0}
+              Temperature{mValue=74.044, mType=3, mName=SKIN, mStatus=0}
+              Temperature{mValue=27.5, mType=2, mName=BATTERY, mStatus=0}
+          HAL Ready: true
+          Current temperatures from HAL:
+              Temperature{mValue=44.923, mType=0, mName=CPU, mStatus=0}
+              Temperature{mValue=44.923, mType=1, mName=GPU, mStatus=0}
+              Temperature{mValue=39.7, mType=2, mName=BATTERY, mStatus=0}
+              Temperature{mValue=41.756, mType=3, mName=SKIN, mStatus=0}
+              Temperature{mValue=44.923, mType=9, mName=NPU, mStatus=0}
+              Temperature{mValue=44.923, mType=10, mName=TPU, mStatus=0}
+              Temperature{mValue=44.923, mType=13, mName=SOC, mStatus=0}
+          Current cooling devices from HAL:
+              CoolingDevice{mValue=47, mType=3, mName=devfreq-13000000.mali}
+          Temperature static thresholds from HAL:
+              TemperatureThreshold{mType=0, mName=CPU, mHotThrottlingThresholds=[NaN, NaN, NaN, 85.0, 90.0, 100.0, 117.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+          '@
+          [System.IO.File]::WriteAllText((Join-Path $sourceFixture "thermalservice.txt"), $sectionedThermalText + $nl, $utf8)
+          $sourceOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $sourceFixture 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Sectioned Thermal HAL fixture failed: $sourceOutput" }
+          $sourceReport = [System.IO.File]::ReadAllText((Join-Path $sourceFixture "assessment.txt"))
+          foreach ($expected in @(
+            "Battery temperature: 39.7 C",
+            "Battery temperature source: BatteryService",
+            "Battery temperature cross-check: BatteryService 39.7 C; current Thermal HAL 39.7 C; delta 0.0 C",
+            "Device surface sensor (SKIN): SKIN 41.8 C",
+            "Highest chip sensor (CPU/GPU/SoC/NPU): CPU 44.9 C",
+            "BATTERY 27.5 C [cached]",
+            "GPU (devfreq-13000000.mali): state 47",
+            "Highest Thermal HAL static hot threshold: CPU (CPU) 117.0 C"
+          )) {
+            if ($sourceReport -notlike "*$expected*") {
+              throw "Sectioned Thermal HAL fixture missing '$expected': $sourceReport"
+            }
+          }
+          if ($sourceReport -match "SKIN.*47.0 C|CPU 74.0 C") {
+            throw "Cooling state or cached temperatures leaked into current sensor readings: $sourceReport"
+          }
+
+          # A current BatteryService/HAL mismatch must be visible and must not
+          # silently replace the BatteryService value used by the score.
+          $mismatchFixture = Join-Path $env:TEMP "droid-tune-battery-mismatch"
+          New-Item -ItemType Directory -Force -Path $mismatchFixture | Out-Null
+          Get-ChildItem -LiteralPath $sourceFixture -File | Copy-Item -Destination $mismatchFixture -Force
+          $mismatchThermalText = $sectionedThermalText.Replace(
+            "Temperature{mValue=39.7, mType=2, mName=BATTERY, mStatus=0}",
+            "Temperature{mValue=27.5, mType=2, mName=BATTERY, mStatus=0}")
+          [System.IO.File]::WriteAllText((Join-Path $mismatchFixture "thermalservice.txt"), $mismatchThermalText + $nl, $utf8)
+          $mismatchOutput = & pwsh -NoLogo -NoProfile -File "windows/diagnostics.ps1" -ReportDirectory $mismatchFixture 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "Battery mismatch fixture failed: $mismatchOutput" }
+          $mismatchReport = [System.IO.File]::ReadAllText((Join-Path $mismatchFixture "assessment.txt"))
+          foreach ($expected in @(
+            "Battery temperature: 39.7 C",
+            "Battery temperature source: BatteryService",
+            "delta 12.2 C",
+            "WARNING: Battery temperature sources differ by more than 3.0 C; the health score continues to use BatteryService."
+          )) {
+            if ($mismatchReport -notlike "*$expected*") {
+              throw "Battery source mismatch handling missing '$expected': $mismatchReport"
+            }
+          }

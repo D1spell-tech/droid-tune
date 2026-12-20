@@ -33,7 +33,7 @@ function Parse-Number([object]$Value) {
 }
 function Get-TemperatureC([object]$RawValue) {
     $Value = Parse-Number $RawValue
-    if ($null -eq $Value) { return $null }
+    if ($null -eq $Value -or [double]::IsNaN([double]$Value) -or [double]::IsInfinity([double]$Value)) { return $null }
     if ($Value -gt 200 -or $Value -lt -200) { $Value = $Value / 1000.0 }
     if ($Value -le 0 -or $Value -ge 200) { return $null }
     return [math]::Round($Value, 1)
@@ -51,8 +51,14 @@ function Get-ScoreLabel([double]$Score) {
 
 $BatteryLevel = Parse-Number (Read-DumpValue 'battery.txt' 'level')
 $BatteryTempRaw = Parse-Number (Read-DumpValue 'battery.txt' 'temperature')
-$BatteryTemp = $null
-if ($null -ne $BatteryTempRaw -and $BatteryTempRaw -gt 0) { $BatteryTemp = [math]::Round($BatteryTempRaw / 10.0, 1) }
+$BatteryServiceTemp = $null
+if ($null -ne $BatteryTempRaw -and $BatteryTempRaw -gt 0) {
+    $BatteryServiceTemp = [math]::Round($BatteryTempRaw / 10.0, 1)
+}
+# BatteryService is the primary scoring source. A current Thermal HAL battery
+# reading is used only when BatteryService did not expose a valid temperature.
+$BatteryTemp = $BatteryServiceTemp
+$BatteryTempSource = if ($null -ne $BatteryServiceTemp) { 'BatteryService' } else { 'unavailable' }
 $BatteryHealth = Read-DumpValue 'battery.txt' 'health'
 $BatteryStatus = Read-DumpValue 'battery.txt' 'status'
 $CycleCount = Read-KeyValue 'battery_sysfs.txt' 'cycle_count'
@@ -109,6 +115,7 @@ foreach ($Line in ((Read-TextFile 'thermal_zones.txt') -split '\r?\n')) {
         $Category = (Get-ThermalCategory $null $RawSensorName)
         $ThermalZones += [pscustomobject]@{
             Path = $Parts[0]
+            Source = 'Kernel thermal sysfs'
             Name = (Get-ThermalDisplayName $Category $RawSensorName)
             RawName = $RawSensorName
             Category = $Category
@@ -117,41 +124,186 @@ foreach ($Line in ((Read-TextFile 'thermal_zones.txt') -split '\r?\n')) {
         }
     }
 }
-# If kernel thermal sysfs is hidden, use the Thermal HAL data exposed by dumpsys.
-# Prefer mType (the Android HAL enum) over mName; vendors can use arbitrary names.
-if ($ThermalZones.Count -eq 0) {
-    foreach ($ThermalLine in ($ThermalText -split '\r?\n')) {
-        $ValueMatch = [regex]::Match($ThermalLine, 'mValue=([+-]?[0-9]+(?:\.[0-9]+)?)')
-        $NameMatch = [regex]::Match($ThermalLine, 'mName=([^,}\s]+)')
-        $TypeMatch = [regex]::Match($ThermalLine, 'mType=(-?[0-9]+)')
-        if (-not $ValueMatch.Success) { continue }
-        $RawTemperature = $ValueMatch.Groups[1].Value
-        $RawSensorName = if ($NameMatch.Success) { $NameMatch.Groups[1].Value } else { '' }
-        $TypeCode = if ($TypeMatch.Success) { $TypeMatch.Groups[1].Value } else { $null }
+function Get-ThermalObjectField([string]$ObjectText, [string]$Field) {
+    $Pattern = '(?:^|,\s*)' + [regex]::Escape($Field) + '=([^,]*)'
+    $Match = [regex]::Match($ObjectText, $Pattern)
+    if ($Match.Success) { return $Match.Groups[1].Value.Trim() }
+    return $null
+}
+function Get-CoolingCategory([object]$TypeCode, [string]$DeviceName) {
+    # Android Thermal HAL AIDL CoolingType enum (separate from TemperatureType).
+    $TypeMap = @{
+        '0'='FAN'; '1'='BATTERY'; '2'='CPU'; '3'='GPU'; '4'='MODEM';
+        '5'='NPU'; '6'='COMPONENT'; '7'='TPU'; '8'='POWER_AMPLIFIER';
+        '9'='DISPLAY'; '10'='SPEAKER'; '11'='WIFI'; '12'='CAMERA';
+        '13'='FLASHLIGHT'; '14'='USB_PORT'
+    }
+    $Code = if ($null -ne $TypeCode) { [string]$TypeCode } else { '' }
+    if ($TypeMap.ContainsKey($Code)) { return $TypeMap[$Code] }
+
+    $Name = [string]$DeviceName
+    if ($Name -match '(?i)mali|gpu') { return 'GPU' }
+    if ($Name -match '(?i)cpu') { return 'CPU' }
+    if ($Name -match '(?i)npu') { return 'NPU' }
+    if ($Name -match '(?i)tpu') { return 'TPU' }
+    if ($Name -match '(?i)battery|batt') { return 'BATTERY' }
+    if ($Name -match '(?i)display|lcd|backlight') { return 'DISPLAY' }
+    if ($Name -match '(?i)modem') { return 'MODEM' }
+    return 'OTHER'
+}
+
+$ThermalHalCurrentSensors = @()
+$ThermalHalCachedSensors = @()
+$CoolingDevices = @()
+$HalThermalThresholds = @()
+$ThermalSection = 'Unscoped'
+$HasThermalSections = $ThermalText -match '(?im)^\s*(?:Cached temperatures|Current temperatures from HAL|Current cooling devices from HAL|Temperature static thresholds from HAL):'
+
+foreach ($ThermalLine in ($ThermalText -split '\r?\n')) {
+    if ($ThermalLine -match '^\s*Cached temperatures:') {
+        $ThermalSection = 'Cached'
+        continue
+    }
+    if ($ThermalLine -match '^\s*Current temperatures from HAL:') {
+        $ThermalSection = 'Current'
+        continue
+    }
+    if ($ThermalLine -match '^\s*Current cooling devices from HAL:') {
+        $ThermalSection = 'Cooling'
+        continue
+    }
+    if ($ThermalLine -match '^\s*Temperature static thresholds from HAL:') {
+        $ThermalSection = 'Thresholds'
+        continue
+    }
+    if ($ThermalLine -match '^\s*Temperature headroom thresholds:') {
+        $ThermalSection = 'Headroom'
+        continue
+    }
+
+    # Parse only Temperature{...} records here. CoolingDevice{...} has a
+    # different enum and its mValue is a throttle state, never degrees Celsius.
+    $TemperatureMatch = [regex]::Match($ThermalLine, '^\s*Temperature\{([^}]*)\}\s*$')
+    if ($TemperatureMatch.Success) {
+        $ObjectText = $TemperatureMatch.Groups[1].Value
+        $RawTemperature = Get-ThermalObjectField $ObjectText 'mValue'
+        $RawSensorName = Get-ThermalObjectField $ObjectText 'mName'
+        $TypeCode = Get-ThermalObjectField $ObjectText 'mType'
         $Category = Get-ThermalCategory $TypeCode $RawSensorName
         $TempC = Get-TemperatureC $RawTemperature
+
         if ($null -ne $TempC) {
-            $ThermalZones += [pscustomobject]@{
+            $Reading = [pscustomobject]@{
                 Path = 'thermalservice'
-                Name = Get-ThermalDisplayName $Category $RawSensorName
-                RawName = $RawSensorName
+                Source = if ($ThermalSection -eq 'Cached') { 'Thermal HAL cached' } else { 'Thermal HAL current' }
+                Name = Get-ThermalDisplayName $Category ([string]$RawSensorName)
+                RawName = [string]$RawSensorName
                 Category = $Category
                 TypeCode = $TypeCode
                 TempC = $TempC
             }
+            if ($ThermalSection -eq 'Current') {
+                $ThermalHalCurrentSensors += $Reading
+            } elseif ($ThermalSection -eq 'Cached') {
+                $ThermalHalCachedSensors += $Reading
+            } elseif (-not $HasThermalSections) {
+                # Compatibility with older/minimal fixtures that contain bare Temperature records.
+                $Reading.Source = 'Thermal HAL current (unsectioned)'
+                $ThermalHalCurrentSensors += $Reading
+            }
+        }
+        continue
+    }
+
+    $CoolingMatch = [regex]::Match($ThermalLine, '^\s*CoolingDevice\{([^}]*)\}\s*$')
+    if ($CoolingMatch.Success -and $ThermalSection -eq 'Cooling') {
+        $ObjectText = $CoolingMatch.Groups[1].Value
+        $RawValue = Get-ThermalObjectField $ObjectText 'mValue'
+        $RawName = Get-ThermalObjectField $ObjectText 'mName'
+        $TypeCode = Get-ThermalObjectField $ObjectText 'mType'
+        $State = Parse-Number $RawValue
+        if ($null -ne $State) {
+            $CoolingDevices += [pscustomobject]@{
+                Name = [string]$RawName
+                Category = Get-CoolingCategory $TypeCode ([string]$RawName)
+                TypeCode = $TypeCode
+                State = $State
+            }
+        }
+        continue
+    }
+
+    $ThresholdMatch = [regex]::Match($ThermalLine, '^\s*TemperatureThreshold\{([^}]*)\}\s*$')
+    if ($ThresholdMatch.Success) {
+        $ObjectText = $ThresholdMatch.Groups[1].Value
+        $RawName = Get-ThermalObjectField $ObjectText 'mName'
+        $TypeCode = Get-ThermalObjectField $ObjectText 'mType'
+        $HotArrayMatch = [regex]::Match($ObjectText, 'mHotThrottlingThresholds=\[([^\]]*)\]')
+        if ($HotArrayMatch.Success) {
+            $HotValues = @(
+                foreach ($Token in ($HotArrayMatch.Groups[1].Value -split ',')) {
+                    $ThresholdC = Get-TemperatureC $Token.Trim()
+                    if ($null -ne $ThresholdC) { $ThresholdC }
+                }
+            )
+            if ($HotValues.Count -gt 0) {
+                $Category = Get-ThermalCategory $TypeCode $RawName
+                $HalThermalThresholds += [pscustomobject]@{
+                    Name = Get-ThermalDisplayName $Category ([string]$RawName)
+                    Category = $Category
+                    MaxTempC = ($HotValues | Measure-Object -Maximum).Maximum
+                    Values = $HotValues
+                }
+            }
         }
     }
 }
-$SkinSensors = @($ThermalZones | Where-Object { $_.Category -eq 'SKIN' })
-$BatterySensors = @($ThermalZones | Where-Object { $_.Category -eq 'BATTERY' })
-$ChipSensors = @($ThermalZones | Where-Object { $_.Category -in @('CPU','GPU','SOC','NPU','TPU') })
+
+# An unsectioned legacy Thermal service dump is treated as current only when
+# it has no section headers at all. Cached readings are never a current fallback.
+$CurrentThermalSensors = @($ThermalZones) + @($ThermalHalCurrentSensors)
+$SkinSensors = @($ThermalHalCurrentSensors | Where-Object { $_.Category -eq 'SKIN' })
+if ($SkinSensors.Count -eq 0) {
+    $SkinSensors = @($ThermalZones | Where-Object { $_.Category -eq 'SKIN' })
+}
+$BatterySensors = @($ThermalHalCurrentSensors | Where-Object { $_.Category -eq 'BATTERY' })
+if ($BatterySensors.Count -eq 0) {
+    $BatterySensors = @($ThermalZones | Where-Object { $_.Category -eq 'BATTERY' })
+}
+$ChipSensors = @($ThermalHalCurrentSensors | Where-Object { $_.Category -in @('CPU','GPU','SOC','NPU','TPU') })
+if ($ChipSensors.Count -eq 0) {
+    $ChipSensors = @($ThermalZones | Where-Object { $_.Category -in @('CPU','GPU','SOC','NPU','TPU') })
+}
 $SkinHottest = $null
 $BatterySensorHottest = $null
 $ChipHottest = $null
+$BatteryHalSensorHottest = $null
 if ($SkinSensors.Count -gt 0) { $SkinHottest = $SkinSensors | Sort-Object TempC -Descending | Select-Object -First 1 }
 if ($BatterySensors.Count -gt 0) { $BatterySensorHottest = $BatterySensors | Sort-Object TempC -Descending | Select-Object -First 1 }
+if ($ThermalHalCurrentSensors.Count -gt 0) {
+    $BatteryHalSensors = @($ThermalHalCurrentSensors | Where-Object { $_.Category -eq 'BATTERY' })
+    if ($BatteryHalSensors.Count -gt 0) {
+        $BatteryHalSensorHottest = $BatteryHalSensors | Sort-Object TempC -Descending | Select-Object -First 1
+    }
+}
 if ($ChipSensors.Count -gt 0) { $ChipHottest = $ChipSensors | Sort-Object TempC -Descending | Select-Object -First 1 }
 
+$BatteryHalTemp = if ($null -ne $BatteryHalSensorHottest) { $BatteryHalSensorHottest.TempC } else { $null }
+$BatteryTempDelta = $null
+$BatteryTemperatureWarning = $false
+if ($null -eq $BatteryTemp -and $null -ne $BatteryHalTemp) {
+    $BatteryTemp = $BatteryHalTemp
+    $BatteryTempSource = 'Thermal HAL fallback'
+}
+if ($null -ne $BatteryServiceTemp -and $null -ne $BatteryHalTemp) {
+    $BatteryTempDelta = [math]::Round([math]::Abs($BatteryServiceTemp - $BatteryHalTemp), 1)
+    if ($BatteryTempDelta -gt 3.0) { $BatteryTemperatureWarning = $true }
+}
+
+$HighestHalThreshold = $null
+if ($HalThermalThresholds.Count -gt 0) {
+    $HighestHalThreshold = $HalThermalThresholds | Sort-Object MaxTempC -Descending | Select-Object -First 1
+}
 $TripPoints = @()
 foreach ($Line in ((Read-TextFile 'thermal_trip_points.txt') -split '\r?\n')) {
     if ([string]::IsNullOrWhiteSpace($Line)) { continue }
@@ -282,7 +434,7 @@ $TotalPenalty = ($CausePenalty.Values | Measure-Object -Sum).Sum
 if ($null -eq $TotalPenalty) { $TotalPenalty = 0.0 }
 
 $HistoryPath = Join-Path $ReportDirectory 'history.csv'
-$HistoryHeader = 'timestamp,score,coverage,battery_temp_c,battery_capacity_pct,battery_cycles,thermal_status,skin_temp_c,skin_sensor,chip_max_temp_c,chip_max_sensor,trip_threshold_max_c,mem_available_pct,psi_full_avg10,load_per_core,data_used_pct,bloat_count'
+$HistoryHeader = 'timestamp,score,coverage,battery_temp_c,battery_temp_source,battery_hal_temp_c,battery_temp_delta_c,battery_capacity_pct,battery_cycles,thermal_status,skin_temp_c,skin_sensor,chip_max_temp_c,chip_max_sensor,trip_threshold_max_c,mem_available_pct,psi_full_avg10,load_per_core,data_used_pct,bloat_count'
 $LegacyArchive = $null
 if (Test-Path -LiteralPath $HistoryPath) {
     $ExistingHistoryLines = [System.IO.File]::ReadAllLines($HistoryPath, [System.Text.Encoding]::UTF8)
@@ -317,8 +469,9 @@ function Csv-Field([object]$Value) {
 }
 $HistoryTimestamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz'
 $HistoryFields = @(
-    $HistoryTimestamp, $OverallScore, $Coverage, $BatteryTemp, $CapacityHealth,
-    (Parse-Number $CycleCount), $ThermalStatus, $SkinTemp, $SkinSensor,
+    $HistoryTimestamp, $OverallScore, $Coverage, $BatteryTemp, $BatteryTempSource,
+    $BatteryHalTemp, $BatteryTempDelta, $CapacityHealth, (Parse-Number $CycleCount),
+    $ThermalStatus, $SkinTemp, $SkinSensor,
     $ChipMaxTemp, $ChipMaxSensor, $TripMax, $MemAvailablePct, $PsiFull,
     $LoadPerCore, $StoragePct, $BloatCount
 )
@@ -340,20 +493,35 @@ $Lines.Add('SYSTEM CONDITION ASSESSMENT - heuristic snapshot, not a benchmark')
 $Lines.Add('')
 $Lines.Add("Battery level: $(if ($null -ne $BatteryLevel) { "$BatteryLevel%" } else { 'unavailable' })")
 $Lines.Add("Battery temperature: $(if ($null -ne $BatteryTemp) { "$(Format-Number $BatteryTemp) C" } else { 'unavailable' })")
+$Lines.Add("Battery temperature source: $BatteryTempSource")
+if ($null -ne $BatteryServiceTemp -and $null -ne $BatteryHalTemp) {
+    $Lines.Add("Battery temperature cross-check: BatteryService $(Format-Number $BatteryServiceTemp) C; current Thermal HAL $(Format-Number $BatteryHalTemp) C; delta $(Format-Number $BatteryTempDelta) C")
+    if ($BatteryTemperatureWarning) {
+        $Lines.Add('WARNING: Battery temperature sources differ by more than 3.0 C; the health score continues to use BatteryService.')
+    } else {
+        $Lines.Add('Battery temperature sources agree within the 3.0 C diagnostic tolerance.')
+    }
+} elseif ($null -ne $BatteryHalTemp) {
+    $Lines.Add("Current Thermal HAL battery temperature: $(Format-Number $BatteryHalTemp) C")
+} else {
+    $Lines.Add('Current Thermal HAL battery temperature: unavailable')
+}
 $Lines.Add("Battery health status (Android): $(if ($null -ne $BatteryHealth) { $BatteryHealth } else { 'unavailable' })")
 $Lines.Add("Battery status: $(if ($null -ne $BatteryStatus) { $BatteryStatus } else { 'unavailable' })")
 $Lines.Add("Cycle count: $(if ($null -ne $CycleCount) { $CycleCount } else { 'unavailable' })")
 $Lines.Add("Estimated capacity vs design: $(if ($null -ne $CapacityHealth) { "$(Format-Number $CapacityHealth)%" } else { 'unavailable' })")
 $Lines.Add('')
-$Lines.Add("Readable thermal sensors: $($ThermalZones.Count)")
+$Lines.Add("Readable current thermal sensors: $($CurrentThermalSensors.Count)")
 if ($null -ne $SkinHottest) {
     $Lines.Add("Device surface sensor (SKIN): $($SkinHottest.Name) $(Format-Number $SkinHottest.TempC) C")
     $Lines.Add("Historical maximum surface sensor: $(if ($null -ne $HistoricalMax) { "$(Format-Number $HistoricalMax) C" } else { 'unavailable' })")
 } else {
     $Lines.Add('Device surface sensor (SKIN): unavailable - no explicitly classified SKIN sensor')
 }
-if ($null -ne $BatterySensorHottest) {
-    $Lines.Add("Thermal HAL battery sensor: $($BatterySensorHottest.Name) $(Format-Number $BatterySensorHottest.TempC) C")
+if ($null -ne $BatteryHalSensorHottest) {
+    $Lines.Add("Thermal HAL current battery sensor: $($BatteryHalSensorHottest.Name) $(Format-Number $BatteryHalSensorHottest.TempC) C")
+} elseif ($null -ne $BatterySensorHottest) {
+    $Lines.Add("Kernel battery sensor: $($BatterySensorHottest.Name) $(Format-Number $BatterySensorHottest.TempC) C")
 }
 if ($null -ne $ChipHottest) {
     $Lines.Add("Highest chip sensor (CPU/GPU/SoC/NPU): $($ChipHottest.Name) $(Format-Number $ChipHottest.TempC) C")
@@ -363,8 +531,27 @@ if ($null -ne $ChipHottest) {
 if ($null -ne $HighestTripPoint) {
     $Lines.Add("Highest exposed trip threshold: $($HighestTripPoint.Name) $(Format-Number $HighestTripPoint.TempC) C (type: $($HighestTripPoint.Type))")
 } else { $Lines.Add('Highest exposed trip threshold: unavailable') }
-foreach ($Zone in ($ThermalZones | Sort-Object TempC -Descending | Select-Object -First 12)) {
-    $Lines.Add(("  {0}: {1} C [{2}]" -f $Zone.Name, (Format-Number $Zone.TempC), $Zone.Category))
+foreach ($Zone in ($CurrentThermalSensors | Sort-Object TempC -Descending | Select-Object -First 12)) {
+    $SourceLabel = if ($Zone.Source) { $Zone.Source } else { 'current' }
+    $Lines.Add(("  {0}: {1} C [{2}; {3}]" -f $Zone.Name, (Format-Number $Zone.TempC), $Zone.Category, $SourceLabel))
+}
+if ($ThermalHalCachedSensors.Count -gt 0) {
+    $Lines.Add('Cached Thermal HAL values (last-known only; excluded from current readings, history and health score):')
+    foreach ($CachedSensor in ($ThermalHalCachedSensors | Sort-Object Category,Name)) {
+        $Lines.Add(("  {0}: {1} C [cached]" -f $CachedSensor.Name, (Format-Number $CachedSensor.TempC)))
+    }
+}
+if ($CoolingDevices.Count -gt 0) {
+    $Lines.Add('Cooling device states (driver-specific state values; not temperatures or percentages; 0 means no throttling, higher means deeper throttling):')
+    foreach ($CoolingDevice in $CoolingDevices) {
+        $Lines.Add(("  {0} ({1}): state {2} [CoolingType={3}]" -f
+            $CoolingDevice.Category, $CoolingDevice.Name, (Format-Number $CoolingDevice.State 0), $CoolingDevice.TypeCode))
+    }
+}
+if ($null -ne $HighestHalThreshold) {
+    $Lines.Add("Highest Thermal HAL static hot threshold: $($HighestHalThreshold.Name) $(Format-Number $HighestHalThreshold.MaxTempC) C (configured threshold, not a current temperature)")
+} else {
+    $Lines.Add('Thermal HAL static hot thresholds: unavailable')
 }
 $Lines.Add("Android thermal status (0=none, 6=shutdown): $(if ($null -ne $ThermalStatus) { $ThermalStatus } else { 'unavailable' })")
 $Lines.Add('')
@@ -414,7 +601,9 @@ if ($TotalPenalty -gt 0) {
 $Lines.Add('')
 $Lines.Add('Interpretation limits:')
 $Lines.Add('- RAM occupancy and process count are not, by themselves, proof of a problem.')
-$Lines.Add('- Thermal sensor names and trip thresholds are hardware-specific.')
+$Lines.Add('- Thermal sensor names and thresholds are hardware-specific; HAL cached values and cooling-device states are not temperatures.')
+$Lines.Add('- Cached Thermal HAL values are displayed for context only and are excluded from current readings, history and health scoring.')
+$Lines.Add('- BatteryService is the primary battery-temperature source; a current Thermal HAL value is a cross-check (or an explicitly labelled fallback when BatteryService is unavailable).')
 $Lines.Add('- Linux load average includes runnable and uninterruptible tasks; it is not CPU utilisation and is not included in this score.')
 $Lines.Add('- Trip thresholds are configured kernel limits, not temperatures observed in this session.')
 $Lines.Add('- Missing metrics are excluded from coverage; they are not automatically treated as faults.')
@@ -429,9 +618,11 @@ $HistorySummary.Add('READ-ONLY DIAGNOSTIC HISTORY')
 $HistorySummary.Add("Observations: $($HistoryRows.Count)")
 $HistoryMetrics = @(
     @{ Name = 'Battery temp C'; Property = 'battery_temp_c' },
+    @{ Name = 'Battery HAL temp C'; Property = 'battery_hal_temp_c' },
+    @{ Name = 'Battery source delta C'; Property = 'battery_temp_delta_c' },
     @{ Name = 'Battery capacity %'; Property = 'battery_capacity_pct' },
     @{ Name = 'Thermal status'; Property = 'thermal_status' },
-    @{ Name = 'Highest surface sensor C'; Property = 'skin_temp_c' },
+    @{ Name = 'Highest current surface sensor C'; Property = 'skin_temp_c' },
     @{ Name = 'Highest chip sensor C'; Property = 'chip_max_temp_c' },
     @{ Name = 'Highest trip threshold C'; Property = 'trip_threshold_max_c' },
     @{ Name = 'RAM available %'; Property = 'mem_available_pct' },
@@ -478,7 +669,7 @@ if ($UseColor) {
 }
 $BatterySummary = if ($null -ne $BatteryLevel) { "$BatteryLevel%" } else { 'н/д' }
 if ($null -ne $BatteryTemp) { $BatterySummary += " · $(Format-Number $BatteryTemp) C" }
-$BatteryColor = if ($null -ne $BatteryTemp -and $BatteryTemp -gt 40) { 'Yellow' } else { 'Green' }
+$BatteryColor = if ($BatteryTemperatureWarning -or ($null -ne $BatteryTemp -and $BatteryTemp -gt 40)) { 'Yellow' } else { 'Green' }
 Write-SummaryLine 'Батарея' $BatterySummary $BatteryColor
 
 if ($null -ne $SkinHottest) {
@@ -489,8 +680,14 @@ if ($null -ne $SkinHottest) {
 if ($null -ne $ChipHottest) {
     Write-SummaryLine 'Температура чипа' "$($ChipHottest.Name) · $(Format-Number $ChipHottest.TempC) C" 'Gray'
 }
-$TripSummary = if ($null -ne $HighestTripPoint) { "$($HighestTripPoint.Name) · $(Format-Number $HighestTripPoint.TempC) C" } else { 'не доступны' }
-Write-SummaryLine 'Thermal trip point' $TripSummary $(if ($null -ne $HighestTripPoint) { 'Gray' } else { 'DarkGray' })
+$TripSummary = if ($null -ne $HighestTripPoint) {
+    "$($HighestTripPoint.Name) · $(Format-Number $HighestTripPoint.TempC) C (kernel)"
+} elseif ($null -ne $HighestHalThreshold) {
+    "$($HighestHalThreshold.Name) · $(Format-Number $HighestHalThreshold.MaxTempC) C (HAL static)"
+} else {
+    'не доступны'
+}
+Write-SummaryLine 'Thermal threshold' $TripSummary $(if ($null -ne $HighestTripPoint -or $null -ne $HighestHalThreshold) { 'Gray' } else { 'DarkGray' })
 
 if ($null -ne $ThermalStatus) {
     $ThermalTextLabel = switch ($ThermalStatus) { 0 { '0/6 · без thermal throttling' } 1 { '1/6 · лёгкий' } 2 { '2/6 · умеренный' } 3 { '3/6 · серьёзный' } 4 { '4/6 · критический' } default { "$ThermalStatus/6 · аварийный" } }
