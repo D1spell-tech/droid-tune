@@ -196,8 +196,11 @@ if "%DRY%"=="1" goto apply_guard_done
 if "%ALLOW_UNSUPPORTED%"=="1" goto apply_guard_done
 set "UNSUPPORTED=0"
 set "MODEL_MATCH=0"
+REM Xiaomi 14T model prop may be a numeric SKU (2406APNFAG); check market name too.
 set "MODEL_CHECK=!MODEL:14T=!"
+set "MARKET_CHECK=!MARKET:14T=!"
 if /i not "!MODEL_CHECK!"=="!MODEL!" set "MODEL_MATCH=1"
+if /i not "!MARKET_CHECK!"=="!MARKET!" set "MODEL_MATCH=1"
 if /i not "!BRAND!"=="Xiaomi" set "UNSUPPORTED=1"
 if "!MODEL_MATCH!"=="0" set "UNSUPPORTED=1"
 if /i not "!DEVICE!"=="degas" set "UNSUPPORTED=1"
