@@ -75,13 +75,17 @@ sh_exec_raw() {
   esac
 }
 sh_exec() {
-  local raw rc o hostrc
-  raw="$(sh_exec_raw "$1")"; hostrc=$?
-  raw="${raw//$'\r'/}"
+  local raw rc o
+  raw="$(sh_exec_raw "$1")"
+  raw="${raw//\$'\r'/}"
   rc="$(printf '%s' "$raw" | sed -n 's/.*__X14T_RC__\([0-9]*\)$/\1/p')"
   o="$(printf '%s' "$raw" | sed 's/__X14T_RC__[0-9]*$//')"
-  [[ -z "$rc" ]] && rc="$hostrc"
-  printf '%s' "$o"; return "$rc"
+  if [[ -z "$rc" ]]; then
+    warn "Удалённая команда не вернула маркер exit-code: ${1:0:120}"
+    rc=127
+  fi
+  printf '%s' "$o"
+  return "$rc"
 }
 
 detect_mode() {
