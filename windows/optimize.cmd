@@ -304,7 +304,11 @@ echo [5/6] DNS / анимации / очистка кэша...
 if "%DRY%"=="0" (
   if defined DNS (
     call :SETVAL "global" "private_dns_specifier" "%DNS%"
-    call :SETVAL "global" "private_dns_mode" "hostname"
+    if errorlevel 1 (
+      echo [WARN] Private DNS mode не включён: hostname сервера не удалось подтвердить.
+    ) else (
+      call :SETVAL "global" "private_dns_mode" "hostname"
+    )
   ) else (
     echo [·] Private DNS не меняется.
   )
@@ -432,6 +436,16 @@ exit /b 0
 
 :DEBLOAT
 if "%DRY%"=="1" ( echo [dry] %~2 %~1 & exit /b 0 )
+call :SH "pm list packages -d --user 0"
+if errorlevel 1 (
+  echo [WARN] Не удалось проверить исходное enabled-состояние %~1
+  set /a APPLY_ERRORS+=1
+  exit /b 0
+)
+if not "!OUT:package:%~1=!"=="!OUT!" (
+  echo [·] %~1 уже отключён до запуска; исходное состояние сохраняется
+  exit /b 0
+)
 if /i "%~2"=="disable_only" goto :dis
 
 call :SH "pm uninstall -k --user 0 %~1"
