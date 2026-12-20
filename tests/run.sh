@@ -96,7 +96,7 @@ PM_DISABLED_FILE="$TMP_DIR/pm-disabled.state"
 printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
 printf '1.0\n' > "$SETTINGS_STATE"
 : > "$PM_INSTALLED_FILE"
-: > "$PM_DISABLED_FILE"
+printf 'package:com.example.disabled\n' > "$PM_DISABLED_FILE"
 FAIL_COMMAND=""
 IGNORE_SETTINGS_WRITE=0
 
@@ -159,6 +159,19 @@ sh_exec() {
   esac
   return 0
 }
+
+# Existing user-disabled packages must remain disabled and must not enter this run's restore state.
+disabled_result="$(debloat_one com.example.disabled disable_only)"
+[[ "$disabled_result" == "skipped" ]] || fail "a package disabled before apply was modified"
+if grep -Fq "pm disable-user --user 0 'com.example.disabled'" "$COMMAND_LOG"; then
+  fail "a pre-disabled package was disabled again"
+fi
+if grep -Fq "disabled|com.example.disabled" "$SNAP_DIR/state.tsv"; then
+  fail "a pre-disabled package was recorded for enabling on restore"
+fi
+pass "pre-existing disabled package state is preserved"
+
+: > "$PM_DISABLED_FILE"
 
 appops_save com.example.test RUN_IN_BACKGROUND
 printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
