@@ -143,7 +143,7 @@ appops_apply com.example.test RUN_IN_BACKGROUND ignore || fail "successful AppOp
 grep -Fq 'appops|com.example.test|RUN_IN_BACKGROUND' "$SNAP_DIR/state.tsv" || fail "verified AppOps operation was not recorded"
 pass "AppOps apply checks readback before recording success"
 
-printf '1.0\\n' > "$SETTINGS_STATE"
+printf '1.0\n' > "$SETTINGS_STATE"
 settings_apply global window_animation_scale 0 || fail "successful settings change was not verified"
 [[ "$(cat "$SETTINGS_STATE")" == '0' ]] || fail "settings mock did not reflect the applied value"
 grep -Fq 'setting|global|window_animation_scale' "$SNAP_DIR/state.tsv" || fail "verified setting was not recorded"
@@ -175,7 +175,7 @@ IGNORE_SETTINGS_WRITE=0
 pass "settings readback mismatch is detected"
 
 printf 'appops|com.example.test|RUN_IN_BACKGROUND\nsetting|global|window_animation_scale\n' > "$SNAP_DIR/state.tsv"
-printf 'RUN_IN_BACKGROUND: ignore\\n' > "$APPOPS_STATE"
+printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
 printf '0\n' > "$SETTINGS_STATE"
 do_restore "$SNAP_DIR" >/dev/null || fail "valid restore returned an error"
 grep -Fq "appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'allow'" "$COMMAND_LOG" || fail "restore did not use the recorded AppOps value"
@@ -198,11 +198,11 @@ appops_save com.example.default RUN_IN_BACKGROUND || fail "could not save defaul
   fail "appops getter did not preserve absence of an explicit override"
 appops_apply com.example.default RUN_IN_BACKGROUND ignore || fail "could not apply AppOps after default snapshot"
 appops_restore_one com.example.default RUN_IN_BACKGROUND __DEFAULT__ || fail "could not restore default AppOps mode"
-[[ "$(cat "$APPOPS_STATE")" == 
+[[ "$(cat "$APPOPS_STATE")" == $'No operations.\nDefault mode: allow' ]] || fail "AppOps default mode was not restored"
 pass "AppOps snapshot distinguishes explicit mode from platform default"
 
 # A failed restore must be surfaced as a non-zero result.
-printf 'RUN_IN_BACKGROUND: ignore\\n' > "$APPOPS_STATE"
+printf 'RUN_IN_BACKGROUND: ignore\n' > "$APPOPS_STATE"
 FAIL_COMMAND="appops set 'com.example.default' 'RUN_IN_BACKGROUND' 'default'"
 if do_restore "$SNAP_DIR" >/dev/null; then
   fail "restore failure was reported as success"
