@@ -200,7 +200,9 @@ jobs:
           # Verify the thermalservice fallback used when thermal sysfs is unreadable.
           $fallbackFixture = Join-Path $env:TEMP "droid-tune-thermal-fallback"
           New-Item -ItemType Directory -Force -Path $fallbackFixture | Out-Null
-          Copy-Item -Path (Join-Path $fixture "*") -Destination $fallbackFixture -Force
+          foreach ($entry in $fixtureFiles.GetEnumerator()) {
+            Copy-Item -LiteralPath (Join-Path $fixture $entry.Key) -Destination (Join-Path $fallbackFixture $entry.Key) -Force
+          }
           [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermal_zones.txt"), "", $utf8)
           [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermal_trip_points.txt"), "", $utf8)
           [System.IO.File]::WriteAllText((Join-Path $fallbackFixture "thermalservice.txt"), ("Thermal Status: 0" + $nl + "Temperature{mValue=74.0, mType=3, mName=SOC}" + $nl), $utf8)
