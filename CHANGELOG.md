@@ -19,7 +19,7 @@ Notable project changes are recorded here.
 - Added named thermal-sensor readings where the kernel or Android thermal service exposes them, plus top CPU-consumer snapshots and readable storage-health descriptors.
 - Shortened the Windows console output to a colour-coded summary; detailed process data and history remain in diagnostic files.
 - Added a thermalservice fallback for live sensor readings when kernel thermal sysfs is not readable, and corrected the zero-match package-catalogue count.
-- Documented and pinned the UAD-ng package-list reference and preserved its GPL-3.0 license text separately from Droid Tune's MIT license.
+- Documented and pinned the UAD-ng package-list reference and preserved the upstream GPL-3.0 license text separately.
 - Separated Android SKIN/BATTERY temperatures from CPU/GPU/SoC readings using Thermal HAL sensor types; CPU temperature is no longer labelled as device surface temperature.
 - Removed Linux load average and OEM package-catalogue matches from the Windows health score; both remain contextual diagnostics instead of inferred health penalties.
 - Changed app-freezer handling to read-only capability checks and made cache trimming opt-in via --trim-caches.
