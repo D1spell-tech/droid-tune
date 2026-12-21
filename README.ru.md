@@ -201,7 +201,7 @@ shellcheck --severity=error optimize.sh lib/*.sh tests/run.sh
 
 ## Лицензия
 
-MIT для собственного кода Droid Tune. См. [LICENSE](LICENSE). Лицензия стороннего источника UAD-ng указана отдельно: [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
+Собственный код Droid Tune распространяется по GNU General Public License версии 3.0 (`GPL-3.0-only`). См. [LICENSE](LICENSE). Набор данных UAD-ng также распространяется по GPL-3.0; оригинальный текст лицензии источника сохранён отдельно в [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
 
 ## Отказ от ответственности
 
