@@ -201,7 +201,7 @@ The curated package catalogue was cross-checked against the package dataset from
 
 ## License
 
-MIT for Droid Tune's own code. See [LICENSE](LICENSE). The UAD-ng upstream license is separate; see [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
+Droid Tune's own code is licensed under the GNU General Public License v3.0 only (`GPL-3.0-only`). See [LICENSE](LICENSE). The upstream UAD-ng dataset is also distributed under GPL-3.0; its original license text is preserved separately in [licenses/UAD-NG-GPL-3.0.txt](licenses/UAD-NG-GPL-3.0.txt).
 
 ## Disclaimer
 
