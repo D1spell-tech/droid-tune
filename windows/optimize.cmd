@@ -16,6 +16,7 @@ set "DRY=0"
 set "DNS="
 set "ALLOW_UNSUPPORTED=0"
 set "TRIM_CACHES=0"
+set "DISABLE_MOBILE_DATA_ALWAYS_ON=0"
 set "TS="
 
 :parse
@@ -26,6 +27,7 @@ if /i "%~1"=="restore"  ( set "ACTION=restore" & set "RESTORE_DIR=%~2" & shift &
 if /i "%~1"=="--dry-run" ( set "DRY=1" & shift & goto parse )
 if /i "%~1"=="--allow-unsupported-device" ( set "ALLOW_UNSUPPORTED=1" & shift & goto parse )
 if /i "%~1"=="--trim-caches" ( set "TRIM_CACHES=1" & shift & goto parse )
+if /i "%~1"=="--disable-mobile-data-always-on" ( set "DISABLE_MOBILE_DATA_ALWAYS_ON=1" & shift & goto parse )
 if /i "%~1"=="--dns"    ( set "DNS=%~2" & shift & shift & goto parse )
 if /i "%~1"=="-h"       ( goto help )
 if /i "%~1"=="--help"   ( goto help )
@@ -33,7 +35,8 @@ echo [WARN] Неизвестный аргумент: %~1 & exit /b 2
 
 :help
 echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--trim-caches] [--allow-unsupported-device]
-echo По умолчанию Private DNS не меняется. Переменная: ADB_SERIAL=... ; adb.exe должен быть в PATH.
+echo По умолчанию Private DNS и mobile_data_always_on не меняются. Переменная: ADB_SERIAL=... ; adb.exe должен быть в PATH.
+echo Отключение mobile_data_always_on может замедлить переход с Wi-Fi на мобильную сеть.
 exit /b 0
 
 :start
@@ -315,6 +318,12 @@ if "%DRY%"=="0" (
   call :SETVAL "global" "animator_duration_scale" "0"
   call :SETVAL "global" "window_animation_scale" "0"
   call :SETVAL "global" "transition_animation_scale" "0"
+  if "%DISABLE_MOBILE_DATA_ALWAYS_ON%"=="1" (
+    echo [WARN] Отключаем always-on мобильную сеть; переключение с Wi-Fi может стать медленнее.
+    call :SETVAL "global" "mobile_data_always_on" "0"
+  ) else (
+    echo [·] mobile_data_always_on не меняется.
+  )
   if "%TRIM_CACHES%"=="1" (
     call :SH "pm trim-caches 999999999"
     if errorlevel 1 (
@@ -333,7 +342,7 @@ if "%DRY%"=="0" (
     echo [·] trim-caches пропущен ^(необязательная опция --trim-caches^).
   )
   echo [·] disable_hw_overlay не трогаем ^(opt-in в Bash: --force-overlay-disable^)
-) else echo [dry] DNS=%DNS%, анимации=0, freezer=без изменений, trim-caches=%TRIM_CACHES%
+) else echo [dry] DNS=%DNS%, анимации=0, freezer=без изменений, trim-caches=%TRIM_CACHES%, disable-mobile-data-always-on=%DISABLE_MOBILE_DATA_ALWAYS_ON%
 
 REM ─────────────── [6/6] Сводка ───────────────
 echo.
