@@ -4,6 +4,7 @@ Notable project changes are recorded here.
 
 ## Unreleased
 
+- Added opt-in `--disable-mobile-data-always-on` for Bash and Windows ADB; the original setting is captured and verified for restore.
 - Added bilingual project documentation and separate architecture, registry, contribution, support and security guidance.
 - Added offline regression tests and GitHub Actions checks for Bash and the Windows command-line entry point.
 - Fixed snapshot handling so the first recorded AppOps / settings value is retained and restore does not overwrite it with default.
