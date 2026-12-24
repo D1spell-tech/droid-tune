@@ -34,7 +34,7 @@ if /i "%~1"=="--help"   ( goto help )
 echo [WARN] Неизвестный аргумент: %~1 & exit /b 2
 
 :help
-echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--trim-caches] [--allow-unsupported-device]
+echo optimize.cmd [diagnose^|apply^|restore snapshots\...] [--dry-run] [--dns HOST] [--trim-caches] [--disable-mobile-data-always-on] [--allow-unsupported-device]
 echo По умолчанию Private DNS и mobile_data_always_on не меняются. Переменная: ADB_SERIAL=... ; adb.exe должен быть в PATH.
 echo Отключение mobile_data_always_on может замедлить переход с Wi-Fi на мобильную сеть.
 exit /b 0
