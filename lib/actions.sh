@@ -180,9 +180,9 @@ freezer_probe_and_apply() {
 }
 
 apply_tweaks() {
-  local dry="$1" dns="$2" compile="$3" overlay="$4" trim_caches="$5" out errors=0
+  local dry="$1" dns="$2" compile="$3" overlay="$4" trim_caches="$5" mobile_data_always_on="${6:-0}" out errors=0
   [[ "$dry" -eq 1 ]] && {
-    info "[dry] DNS=${dns:-без изменений}, анимации=0, disable_hw_overlay=${overlay}, trim-caches=${trim_caches}"
+    info "[dry] DNS=${dns:-без изменений}, анимации=0, disable_hw_overlay=${overlay}, trim-caches=${trim_caches}, mobile_data_always_on=$([[ "$mobile_data_always_on" -eq 1 ]] && printf off || printf unchanged)"
     return 0
   }
   safe_token "$dns" || { warn "DNS '$dns' отклонён, пропуск Private DNS"; dns=""; }
@@ -202,6 +202,13 @@ apply_tweaks() {
   for k in animator_duration_scale window_animation_scale transition_animation_scale; do
     settings_apply global "$k" 0 || errors=$((errors + 1))
   done
+
+  if [[ "$mobile_data_always_on" -eq 1 ]]; then
+    warn "mobile_data_always_on=0: переключение с Wi-Fi на мобильную сеть может стать медленнее."
+    settings_apply global mobile_data_always_on 0 || errors=$((errors + 1))
+  else
+    info "mobile_data_always_on не меняется (opt-in: --disable-mobile-data-always-on)"
+  fi
 
   if [[ "$overlay" -eq 1 ]]; then
     warn "disable_hw_overlay=1 включён вручную; эффект зависит от GPU/HWC и может увеличить расход."
