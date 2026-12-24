@@ -91,10 +91,12 @@ mkdir -p "$SNAP_DIR"
 COMMAND_LOG="$TMP_DIR/commands.log"
 APPOPS_STATE="$TMP_DIR/appops.state"
 SETTINGS_STATE="$TMP_DIR/settings.state"
+MOBILE_DATA_STATE_FILE="$TMP_DIR/mobile-data-always-on.state"
 PM_INSTALLED_FILE="$TMP_DIR/pm-installed.state"
 PM_DISABLED_FILE="$TMP_DIR/pm-disabled.state"
 printf 'RUN_IN_BACKGROUND: allow\n' > "$APPOPS_STATE"
 printf '1.0\n' > "$SETTINGS_STATE"
+printf '1\n' > "$MOBILE_DATA_STATE_FILE"
 : > "$PM_INSTALLED_FILE"
 printf 'package:com.example.disabled\n' > "$PM_DISABLED_FILE"
 FAIL_COMMAND=""
@@ -126,6 +128,15 @@ sh_exec() {
       ;;
     "settings get global window_animation_scale")
       cat "$SETTINGS_STATE"
+      ;;
+    "settings get global mobile_data_always_on")
+      cat "$MOBILE_DATA_STATE_FILE"
+      ;;
+    "settings put global 'mobile_data_always_on' '0'")
+      printf '0\n' > "$MOBILE_DATA_STATE_FILE"
+      ;;
+    "settings put global 'mobile_data_always_on' '1'")
+      printf '1\n' > "$MOBILE_DATA_STATE_FILE"
       ;;
     "settings put global 'window_animation_scale' '0'")
       [[ "$IGNORE_SETTINGS_WRITE" -eq 1 ]] || printf '0\n' > "$SETTINGS_STATE"
@@ -202,6 +213,13 @@ settings_apply global window_animation_scale 0 || fail "successful settings chan
 grep -Fq 'setting|global|window_animation_scale' "$SNAP_DIR/state.tsv" || fail "verified setting was not recorded"
 pass "settings apply checks readback before recording success"
 
+printf '1\n' > "$MOBILE_DATA_STATE_FILE"
+settings_apply global mobile_data_always_on 0 || fail "mobile_data_always_on change was not verified"
+[[ "$(cat "$MOBILE_DATA_STATE_FILE")" == "0" ]] || fail "mobile_data_always_on mock did not reflect the applied value"
+grep -Fq 'setting|global|mobile_data_always_on' "$SNAP_DIR/state.tsv" || fail "mobile_data_always_on setting was not recorded"
+grep -Fq 'global|mobile_data_always_on|1' "$SNAP_DIR/settings_before.txt" || fail "mobile_data_always_on original value was not snapshotted"
+pass "mobile_data_always_on uses the verified settings snapshot path"
+
 state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
 FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'deny'"
 if appops_apply com.example.test RUN_IN_BACKGROUND deny; then
@@ -238,6 +256,7 @@ fi
 grep -Fq "settings put global 'window_animation_scale' '1.0'" "$COMMAND_LOG" || fail "restore did not use the recorded settings value"
 [[ "$(cat "$APPOPS_STATE")" == 'RUN_IN_BACKGROUND: allow' ]] || fail "AppOps restore readback did not match"
 [[ "$(cat "$SETTINGS_STATE")" == '1.0' ]] || fail "settings restore readback did not match"
+[[ "$(cat "$MOBILE_DATA_STATE_FILE")" == '1' ]] || fail "mobile_data_always_on restore readback did not match"
 pass "restore replays and verifies recorded AppOps and settings values"
 
 SNAP_DIR="$TMP_DIR/default-snapshot"
@@ -314,7 +333,8 @@ grep -Fq 'Confidence: LOW' "$FIXTURE_MISSING/assessment.txt" || fail "partial sc
 grep -Fq 'Observations: 1' "$FIXTURE_MISSING/history_summary.txt" || fail "partial history snapshot was not recorded"
 pass "assessment excludes missing metrics and reports low confidence"
 
-bash "$ROOT/optimize.sh" --help >/dev/null || fail "CLI help smoke test failed"
-pass "CLI help smoke test"
+bash "$ROOT/optimize.sh" --help >"$TMP_DIR/help.txt" || fail "CLI help smoke test failed"
+grep -Fq -- "--disable-mobile-data-always-on" "$TMP_DIR/help.txt" || fail "new mobile-data option is missing from CLI help"
+pass "CLI help exposes mobile data always-on option"
 
 printf '\nAll offline tests passed.\n'
