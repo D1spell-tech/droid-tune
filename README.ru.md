@@ -17,7 +17,7 @@ Droid Tune — экспериментальный набор инструмен�
 - Восстановление из выбранного снимка.
 - Проверка фактического состояния через повторное чтение после изменений пакетов, AppOps и системных настроек; неподтверждённые операции считаются ошибками.
 - Restore проверяет итоговое состояние пакетов, AppOps и настроек и возвращает ненулевой код, если откат выполнен не полностью.
-- Режим предварительного просмотра (dry-run), необязательная настройка Private DNS, компиляция приложений и управление overlay.
+- Режим предварительного просмотра (dry-run), необязательная настройка Private DNS, отключение mobile_data_always_on, компиляция приложений и управление overlay.
 
 Droid Tune **не** прошивает устройство, не разблокирует загрузчик, не изменяет разделы и не использует Fastboot.
 
@@ -97,7 +97,7 @@ windows\optimize.cmd apply
 windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 ```
 
-Для выбора устройства задайте ADB_SERIAL. В Windows доступны ADB-режим, --dry-run, --dns HOST, --trim-caches и --allow-unsupported-device. Bash-опции --compile и --force-overlay-disable в CMD-версии не реализованы. Состояние app freezer только проверяется; автоматически оно не включается.
+Для выбора устройства задайте ADB_SERIAL. В Windows доступны ADB-режим, --dry-run, --dns HOST, --trim-caches, --disable-mobile-data-always-on и --allow-unsupported-device. Bash-опции --compile и --force-overlay-disable в CMD-версии не реализованы. Состояние app freezer только проверяется; автоматически оно не включается.
 
 ## Команды и опции
 
@@ -110,6 +110,7 @@ windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 | --mode | Принудительно выбрать транспорт Bash-версии: adb, shizuku или root. |
 | --serial=SERIAL | Выбрать ADB-устройство. |
 | --dns | Установить Android Private DNS (Bash: --dns=HOST; Windows: --dns HOST). По умолчанию DNS не меняется. |
+| --disable-mobile-data-always-on | Установить `global mobile_data_always_on=0`. Не отключает мобильный интернет, но может замедлить переключение с Wi-Fi на мобильную сеть; по умолчанию не применяется. |
 | --allow-unsupported-device | Обойти текущую проверку совместимости с Xiaomi 14T. Это не делает список пакетов универсальным: на другом OEM всё равно останется тот же профиль, и его нужно проверять вручную. |
 | --compile | Выполнить cmd package compile -m speed-profile -a (только Bash; может занять время и повысить температуру устройства). |
 | --force-overlay-disable | Установить disable_hw_overlay=1 (только Bash; необязательная настройка). |
