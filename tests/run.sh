@@ -220,6 +220,13 @@ grep -Fq 'setting|global|mobile_data_always_on' "$SNAP_DIR/state.tsv" || fail "m
 grep -Fq 'global|mobile_data_always_on|1' "$SNAP_DIR/settings_before.txt" || fail "mobile_data_always_on original value was not snapshotted"
 pass "mobile_data_always_on uses the verified settings snapshot path"
 
+before_dry_commands="$(wc -l < "$COMMAND_LOG" | tr -d ' ')"
+dry_output="$(apply_tweaks 1 "" 0 0 0 1)"
+grep -Fq "mobile_data_always_on=off" <<< "$dry_output" || fail "dry-run did not preview the mobile data option"
+after_dry_commands="$(wc -l < "$COMMAND_LOG" | tr -d ' ')"
+[[ "$before_dry_commands" == "$after_dry_commands" ]] || fail "dry-run unexpectedly executed a device command"
+pass "mobile data option is visible in dry-run without device changes"
+
 state_count="$(wc -l < "$SNAP_DIR/state.tsv" | tr -d ' ')"
 FAIL_COMMAND="appops set 'com.example.test' 'RUN_IN_BACKGROUND' 'deny'"
 if appops_apply com.example.test RUN_IN_BACKGROUND deny; then
