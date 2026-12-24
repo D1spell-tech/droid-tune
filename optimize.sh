@@ -12,7 +12,7 @@ done
 
 REGISTRY="$ROOT/registry/packages.tsv"
 DIAG="$ROOT/diagnostics"
-ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0; TRIM_CACHES=0; ALLOW_UNSUPPORTED_DEVICE=0
+ACTION="diagnose"; RESTORE_DIR=""; DRY_RUN=0; COMPILE=0; FORCE_OVERLAY_DISABLE=0; TRIM_CACHES=0; ALLOW_UNSUPPORTED_DEVICE=0; DISABLE_MOBILE_DATA_ALWAYS_ON=0
 PRIVATE_DNS="${PRIVATE_DNS:-}"
 
 usage() { cat <<'EOF'
@@ -25,6 +25,7 @@ usage() { cat <<'EOF'
   --mode=adb|shizuku|root    принудительный режим
   --serial=XXX               ADB_SERIAL для adb -s
   --dns=HOST                 задать Private DNS (по умолчанию не меняется)
+  --disable-mobile-data-always-on не удерживать мобильную сеть активной при Wi-Fi
   --allow-unsupported-device разрешить apply на непроверенной модели
   --compile                  cmd package compile -m speed-profile -a
   --force-overlay-disable    settings put global disable_hw_overlay 1
@@ -41,6 +42,7 @@ while [[ $# -gt 0 ]]; do
     --compile) COMPILE=1; shift ;;
     --force-overlay-disable) FORCE_OVERLAY_DISABLE=1; shift ;;
     --trim-caches) TRIM_CACHES=1; shift ;;
+    --disable-mobile-data-always-on) DISABLE_MOBILE_DATA_ALWAYS_ON=1; shift ;;
     --allow-unsupported-device) ALLOW_UNSUPPORTED_DEVICE=1; shift ;;
     --mode=*) FORCE_MODE="${1#*=}"; shift ;;
     --serial=*) ADB_SERIAL="${1#*=}"; shift ;;
@@ -125,7 +127,7 @@ fi
 freezer_probe_and_apply
 
 step "5/6" "DNS / анимации / опциональная очистка кэша..."
-apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE" "$TRIM_CACHES" ||
+apply_tweaks "$DRY_RUN" "$PRIVATE_DNS" "$COMPILE" "$FORCE_OVERLAY_DISABLE" "$TRIM_CACHES" "$DISABLE_MOBILE_DATA_ALWAYS_ON" ||
   APPLY_ERRORS=$((APPLY_ERRORS + 1))
 
 step "6/6" "Сводка"
