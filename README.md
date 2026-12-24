@@ -17,7 +17,7 @@ Droid Tune is an experimental Android diagnostics and tuning toolkit focused on 
 - Restore from a chosen snapshot.
 - Read-back verification after package, AppOps and settings changes; unconfirmed operations are reported as failures.
 - Restore verifies the resulting package, AppOps and settings state and returns a non-zero exit code if restoration is incomplete.
-- Dry-run mode and optional Private DNS, dex compilation and overlay settings.
+- Dry-run mode and optional Private DNS, disabling mobile-data-always-on, dex compilation and overlay settings.
 
 Droid Tune does **not** flash firmware, unlock the bootloader, write partitions or use Fastboot.
 
@@ -97,7 +97,7 @@ windows\optimize.cmd apply
 windows\optimize.cmd restore snapshots\SNAPSHOT_ID
 ```
 
-Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, --dry-run, --dns HOST, --trim-caches and --allow-unsupported-device. Bash-only options --compile and --force-overlay-disable are not available in CMD. The app freezer is probed read-only and is not enabled automatically.
+Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, --dry-run, --dns HOST, --trim-caches, --disable-mobile-data-always-on and --allow-unsupported-device. Bash-only options --compile and --force-overlay-disable are not available in CMD. The app freezer is probed read-only and is not enabled automatically.
 
 ## Commands and options
 
@@ -110,6 +110,7 @@ Set ADB_SERIAL to select a device. Windows currently supports the ADB workflow, 
 | --mode | Force the Bash transport (adb, shizuku or root). |
 | --serial=SERIAL | Select the ADB device. |
 | --dns | Set Android Private DNS (Bash: --dns=HOST; Windows: --dns HOST). Omitted by default; current DNS is left unchanged. |
+| --disable-mobile-data-always-on | Set `global mobile_data_always_on=0`. This does not disable cellular data, but may slow the handover from Wi-Fi to mobile data. Opt-in; unchanged by default. |
 | --allow-unsupported-device | Bypass the current Xiaomi 14T compatibility gate. This does not make the Xiaomi package list universal; it still runs the same profile and requires manual review. |
 | --compile | Run cmd package compile -m speed-profile -a (Bash only; may take time and increase device temperature). |
 | --force-overlay-disable | Set disable_hw_overlay=1 (Bash only; opt-in). |
